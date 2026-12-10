@@ -5,7 +5,7 @@ Vision Transformer on video thumbnails.
               -> the first 11 transformer blocks frozen, the last block + final norm fine-tuned
               -> the CLS token -> new linear head -> sigmoid = p(clickbait)
 
-Rewritten from clickbait_project/clickbait_amd_finetune.py for the shared
+Rewritten from the team's earlier ViT script (clickbait_amd_finetune.py) for the shared
 pipeline (same data, folds, outputs and saved weights as the text models).
 The method is the same:
     - torchvision ViT-B/16, IMAGENET1K_SWAG_E2E_V1 weights, 384x384 input

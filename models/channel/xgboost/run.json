@@ -8,8 +8,6 @@
   "best_fold": 1,
   "keep": "best",
   "results_file": "xgboost",
-  "saved": "2026-12-10T01:02:58",
-  "dataset_sha256": "b5ee9917c609116d360b1337a465c74a6ba0e48441e7108afd0ab0615ce44bc7",
   "params": {
     "max_depth": [
       4
@@ -21,5 +19,6 @@
       0.1
     ]
   },
-  "converted_from": "xgboost__channel (old src layout, not retrained)"
+  "saved": "2026-12-10T09:42:25",
+  "dataset_sha256": "b5ee9917c609116d360b1337a465c74a6ba0e48441e7108afd0ab0615ce44bc7"
 }

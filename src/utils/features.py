@@ -8,15 +8,32 @@ Title features for the classic models (make_features):
     emb         the average of pretrained word vectors (GloVe or fastText), standardised.
                 Needs a vectors file. Loses word order and the <caps> marker.
 
-Every extractor is fitted on the training titles only (vocabulary, IDF, scaling).
+and, for the RBF SVM and XGBoost, which need a few hundred dense features
+rather than a huge sparse vocabulary (dense_features(blocks)):
+
+    word   word 1-2-gram TF-IDF (utils.text.tokenize)  -> 96 SVD components
+    char   character 2-5-gram TF-IDF, lowercased       -> 64 SVD components
+    case   the same with case kept                      -> 64 SVD components
+    style  16 writing statistics (length, caps ratio, "!", "?", digits, ...)
+    type   12 typography features (ALL-CAPS words, ending in "!", "!!!" runs, ...)
+    -> all standardised
+
+Every extractor is fitted on the training titles only (vocabulary, IDF, SVD, scaling).
 """
+
+import re
+import unicodedata
 
 import numpy as np
 from scipy.sparse import hstack
+from sklearn.base import BaseEstimator, TransformerMixin
+from sklearn.decomposition import TruncatedSVD
 from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.pipeline import FeatureUnion, make_pipeline
 from sklearn.preprocessing import StandardScaler
 
-from utils.text import dataset_vectors, tokenize
+from utils.data import SEED
+from utils.text import CAPS, dataset_vectors, tokenize
 
 FEATURES = ("tfidf", "tfidf_char", "emb")
 
@@ -87,3 +104,97 @@ def make_features(kind="tfidf", vectors=None):
             raise ValueError("features='emb' needs a vectors file (GloVe / fastText .txt or .vec)")
         return MeanEmbeddingFeatures(dataset_vectors(str(vectors)))
     raise ValueError(f"unknown features {kind!r}; choose from {FEATURES}")
+
+
+# ---------------------------------------------------------------- dense features (RBF SVM, XGBoost)
+
+def words(text):
+    """The words of a title (tokenize() without punctuation and <caps> markers)."""
+    return [t for t in tokenize(text) if t != CAPS and re.match(r"\w", t)]
+
+
+class TitleStyleFeatures(TransformerMixin, BaseEstimator):
+    """16 language-independent writing statistics of each title (nothing to fit)."""
+
+    names = ["log_chars", "log_words", "uppercase_ratio", "digit_ratio",
+             "exclamations", "questions", "dots", "brackets", "quotes",
+             "currency", "unique_word_ratio", "log_mean_word_length",
+             "number_word_ratio", "symbol_ratio", "has_ellipsis", "has_pipe"]
+
+    def fit(self, X, y=None):
+        return self
+
+    def transform(self, X):
+        rows = []
+        for title in X:
+            tokens = words(title)
+            chars, n = max(len(title), 1), max(len(tokens), 1)
+            cased = sum(ch.lower() != ch.upper() for ch in title)
+            rows.append([
+                np.log1p(len(title)), np.log1p(len(tokens)),
+                sum(ch.isupper() for ch in title) / max(cased, 1),
+                sum(ch.isdigit() for ch in title) / chars,
+                min(title.count("!"), 10), min(title.count("?"), 10),
+                min(title.count("."), 10), sum(title.count(ch) for ch in "()[]{}"),
+                sum(title.count(ch) for ch in '"\u201c\u201d'),
+                sum(unicodedata.category(ch) == "Sc" for ch in title),
+                len(set(tokens)) / n,
+                np.log1p(sum(map(len, tokens)) / n),
+                sum(any(ch.isdigit() for ch in t) for t in tokens) / n,
+                sum(unicodedata.category(ch).startswith("S") for ch in title) / chars,
+                float("..." in title or "\u2026" in title), float("|" in title),
+            ])
+        return np.asarray(rows, dtype=np.float64)
+
+    def get_feature_names_out(self, input_features=None):
+        return np.asarray(self.names, dtype=object)
+
+
+class TypographyFeatures(TransformerMixin, BaseEstimator):
+    """12 typography features: how words are capitalised, and emphatic punctuation."""
+
+    def fit(self, X, y=None):
+        return self
+
+    def transform(self, X):
+        rows = []
+        for title in X:
+            ws = [w for w in title.split() if any(c.isalpha() for c in w)]
+            n = max(len(ws), 1)
+            rows.append([
+                sum(w.isupper() for w in ws) / n,
+                sum(w.istitle() for w in ws) / n,
+                sum(w.islower() for w in ws) / n,
+                bool(ws and ws[0].isupper()), bool(ws and ws[-1].isupper()),
+                title.rstrip().endswith(("!", "?")), title.count(":"), title.count("-"),
+                title.count("#"), title.count("*"), title.count("|"),
+                max((len(m[0]) for m in re.finditer(r"[!?]+", title)), default=0),
+            ])
+        return np.asarray(rows, dtype=np.float32)
+
+
+def char_tfidf(keep_case=False):
+    """TF-IDF of character 2-5-grams inside words (titles are already cleaned by prepare.py)."""
+    return TfidfVectorizer(analyzer="char_wb", lowercase=not keep_case, ngram_range=(2, 5),
+                           sublinear_tf=True, min_df=1, dtype=np.float32)
+
+
+def word_tfidf():
+    """TF-IDF of tokens and token pairs, with utils.text.tokenize (as in TfidfFeatures)."""
+    return TfidfVectorizer(tokenizer=tokenize, token_pattern=None, lowercase=False, ngram_range=(1, 2),
+                           min_df=2, sublinear_tf=True, dtype=np.float32)
+
+
+DENSE_BLOCKS = ("word", "char", "case", "style", "type")
+
+
+def dense_features(blocks=DENSE_BLOCKS):
+    """A new, unfitted extractor: the chosen blocks side by side, standardised."""
+    make = {
+        "word": lambda: make_pipeline(word_tfidf(), TruncatedSVD(n_components=96, random_state=SEED)),
+        "char": lambda: make_pipeline(char_tfidf(False), TruncatedSVD(n_components=64, random_state=SEED)),
+        "case": lambda: make_pipeline(char_tfidf(True), TruncatedSVD(n_components=64, random_state=SEED)),
+        "style": TitleStyleFeatures,
+        "type": TypographyFeatures,
+    }
+    return make_pipeline(FeatureUnion([(b, make[b]()) for b in blocks]), StandardScaler())

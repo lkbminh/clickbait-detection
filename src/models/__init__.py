@@ -6,9 +6,9 @@ Every model, behind one interface (models/base.py): fit(train, val), predict(dat
     nb           naive_bayes.NaiveBayesModel             title        word TF-IDF (or tfidf_char)
     dt           decision_tree.DecisionTreeModel         title        word TF-IDF (or tfidf_char / emb)
     rf           random_forest.RandomForestModel         title        word TF-IDF (or tfidf_char / emb)
-    linear_svm   svm.LinearSVMModel                      title        character TF-IDF (final_models)
-    rbf_svm      svm.RbfSVMModel                         title        char TF-IDF -> SVD + style (final_models)
-    xgboost      gradient_boosting.XGBoostModel          title        word + char TF-IDF -> SVD + style (final_models)
+    linear_svm   svm.LinearSVMModel                      title        word + character TF-IDF
+    rbf_svm      svm.RbfSVMModel                         title        char TF-IDF -> SVD + style
+    xgboost      gradient_boosting.XGBoostModel          title        word + char TF-IDF -> SVD + style
     lstm         lstm.LSTMModel                          title        learned or GloVe word embeddings
     transformer  transformer.TransformerModel            title        RoBERTa's own subword embeddings
     vit          vit.ViTModel                            thumbnail    ViT-B/16 image patches
@@ -24,9 +24,9 @@ REGISTRY = {
     "nb": ("models.naive_bayes", "NaiveBayesModel", "naive Bayes on title TF-IDF"),
     "dt": ("models.decision_tree", "DecisionTreeModel", "a decision tree on title features"),
     "rf": ("models.random_forest", "RandomForestModel", "a random forest on title features"),
-    "linear_svm": ("models.svm", "LinearSVMModel", "linear SVM on character TF-IDF (final_models)"),
-    "rbf_svm": ("models.svm", "RbfSVMModel", "RBF SVM on SVD + style features (final_models)"),
-    "xgboost": ("models.gradient_boosting", "XGBoostModel", "XGBoost on SVD + style features (final_models)"),
+    "linear_svm": ("models.svm", "LinearSVMModel", "linear SVM on word + character TF-IDF"),
+    "rbf_svm": ("models.svm", "RbfSVMModel", "RBF SVM on SVD + style features"),
+    "xgboost": ("models.gradient_boosting", "XGBoostModel", "XGBoost on SVD + style features"),
     "lstm": ("models.lstm", "LSTMModel", "bidirectional LSTM on title tokens"),
     "transformer": ("models.transformer", "TransformerModel", "fine-tuned RoBERTa on titles"),
     "vit": ("models.vit", "ViTModel", "partly fine-tuned ViT-B/16 on thumbnails"),

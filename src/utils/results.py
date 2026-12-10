@@ -23,6 +23,16 @@ RUN_KEYS = ["model", "scheme"]                       # what identifies one exper
 PRED_COLUMNS = ["video_id", "fold", LABEL, "prob"]   # every prediction file, every model
 
 
+def read_csv(path):
+    """pd.read_csv that also accepts files whose columns were padded with spaces
+    for viewing (e.g. a CSV editor's "align columns" saved into the file)."""
+    df = pd.read_csv(path, skipinitialspace=True)
+    df.columns = df.columns.str.strip()
+    for col in df.columns[df.dtypes == object].tolist() + df.select_dtypes("string").columns.tolist():
+        df[col] = df[col].str.strip()
+    return df
+
+
 def summarise(rows):
     """Mean and std of each metric over the folds of each run."""
     df = pd.DataFrame(rows)
@@ -41,7 +51,7 @@ def save_results(rows, file_name, predictions=None, val_predictions=None):
     new["timestamp"] = datetime.now().isoformat(timespec="seconds")
     path = RESULTS / f"{file_name}.csv"
     if path.exists():
-        old = pd.read_csv(path)
+        old = read_csv(path)
         runs = set(new[RUN_KEYS].astype(str).itertuples(index=False, name=None))
         same_run = old[RUN_KEYS].astype(str).apply(tuple, axis=1).isin(runs)
         new = pd.concat([old[~same_run], new], ignore_index=True)
@@ -62,9 +72,9 @@ def load_predictions(model, scheme="channel", part="test"):
     part="val":  every round's validation part, predicted by that round's model.
     """
     folder = RESULTS / "predictions" / ("val" if part == "val" else "")
-    return pd.read_csv(folder / f"{model}__{scheme}.csv")
+    return read_csv(folder / f"{model}__{scheme}.csv")
 
 
 def load_scores(file_name):
     """results/<file_name>.csv: one row per round."""
-    return pd.read_csv(RESULTS / f"{file_name}.csv")
+    return read_csv(RESULTS / f"{file_name}.csv")

@@ -64,7 +64,7 @@ class SklearnModel(BaseModel):
     """Features + a scikit-learn-style classifier, its settings chosen on validation.
 
     Subclasses define make_estimator(**params) and grid(); they may override
-    make_features() (the final_models classifiers use their own features).
+    make_features() (the RBF SVM and XGBoost use utils.features.dense_features).
     """
 
     def __init__(self, features="tfidf", vectors=None):

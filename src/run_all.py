@@ -13,9 +13,9 @@ One configuration per model, one kind of input features each:
     nb           mnb_tfidf        word TF-IDF            (naive Bayes needs non-negative features)
     dt           dt_tfidf         word TF-IDF
     rf           rf_tfidf         word TF-IDF
-    linear_svm   linear_svm       character TF-IDF       (final_models)
-    rbf_svm      rbf_svm          char TF-IDF -> SVD + style features (final_models)
-    xgboost      xgboost          word + char TF-IDF -> SVD + style features (final_models)
+    linear_svm   linear_svm       word + character TF-IDF
+    rbf_svm      rbf_svm          char TF-IDF -> SVD + style features
+    xgboost      xgboost          word + char TF-IDF -> SVD + style features
     lstm         lstm_pretrained  GloVe 300-d word embeddings, fine-tuned (needs VECTORS)
     transformer  roberta-base     its own pretrained subword embeddings
     vit          vit_b16          the thumbnail (channel folds only: it is the slow one)

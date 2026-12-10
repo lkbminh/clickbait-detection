@@ -1,12 +1,13 @@
 """
-The two SVMs from final_models/, with their own features (final_models/features.py).
+Two support vector machines on title features.
 
 LinearSVMModel
-    title -> character 2-5-gram TF-IDF, lowercased (case_tfidf)
+    title -> tfidf_char (utils/features.py): word 1-2-gram TF-IDF (utils.text.tokenize,
+             with <caps>) + character 2-5-gram TF-IDF
           -> LinearSVC(class_weight="balanced") -> score -> Platt scaling -> p(clickbait)
 
 RbfSVMModel
-    title -> dense features (dense_features), standardised:
+    title -> dense_features (utils/features.py), standardised:
                  char   character 2-5-gram TF-IDF, lowercased  -> 64 SVD components
                  case   the same with case kept                 -> 64 SVD components
                  style  16 writing statistics (length, caps ratio, "!", "?", digits, ...)
@@ -17,32 +18,30 @@ RbfSVMModel
 
 An SVM gives a score (distance to its boundary), not a probability, so the
 score is turned into one on the validation part (models.sklearn_model.PlattScaled).
-The hyperparameters default to the values chosen in final_models/train.py;
-give several (--C 0.01 0.03 0.1) to choose among them on the validation part.
+C (and gamma) are chosen on the validation part from the grids below;
+give one value (--C 0.1) to fix it.
 """
 
 from sklearn.svm import SVC, LinearSVC
 
-import utils.paths  # noqa: F401  (puts the project root, with final_models, on sys.path)
-from final_models.features import case_tfidf, dense_features
 from models.sklearn_model import SklearnModel, grid_of
 from utils.data import SEED
+from utils.features import dense_features
 
 
 class LinearSVMModel(SklearnModel):
     results_file = "linear_svm"
     name = "linear_svm"
+    C_GRID = (0.01, 0.03, 0.1, 0.3, 1.0)
 
-    def __init__(self, C=(0.03,)):
-        super().__init__(features="final_models.case_tfidf")
+    def __init__(self, C=C_GRID):
+        super().__init__(features="tfidf_char")
         self.C = list(C)
 
     @staticmethod
     def add_args(parser):
-        parser.add_argument("--C", type=float, nargs="+", default=[0.03], help="smaller C = stronger regularisation")
-
-    def make_features(self):
-        return case_tfidf(False)
+        parser.add_argument("--C", type=float, nargs="+", default=list(LinearSVMModel.C_GRID),
+                            help="smaller C = stronger regularisation")
 
     def grid(self):
         return grid_of(C=self.C)
@@ -55,15 +54,18 @@ class RbfSVMModel(SklearnModel):
     results_file = "rbf_svm"
     name = "rbf_svm"
     BLOCKS = ("char", "case", "style", "type")
+    C_GRID, GAMMA_GRID = (1.0, 3.0, 10.0), (0.0025,)
 
-    def __init__(self, C=(3.0,), gamma=(0.0025,)):
-        super().__init__(features="final_models.dense_features")
+    def __init__(self, C=C_GRID, gamma=GAMMA_GRID):
+        super().__init__(features="dense")
         self.C, self.gamma = list(C), list(gamma)
 
     @staticmethod
     def add_args(parser):
-        parser.add_argument("--C", type=float, nargs="+", default=[3.0], help="smaller C = smoother boundary")
-        parser.add_argument("--gamma", type=float, nargs="+", default=[0.0025], help="kernel width: smaller = smoother")
+        parser.add_argument("--C", type=float, nargs="+", default=list(RbfSVMModel.C_GRID),
+                            help="smaller C = smoother boundary")
+        parser.add_argument("--gamma", type=float, nargs="+", default=list(RbfSVMModel.GAMMA_GRID),
+                            help="kernel width: smaller = smoother")
 
     def make_features(self):
         return dense_features(self.BLOCKS)
