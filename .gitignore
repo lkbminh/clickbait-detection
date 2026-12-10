@@ -6,7 +6,6 @@ __pycache__/
 .vscode/
 .idea/
 .claude/
-notebook/
 .DS_Store
 Thumbs.db
 clickbait_project/
