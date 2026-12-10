@@ -1,0 +1,22 @@
+{
+  "model": "rbf_svm",
+  "scheme": "channel",
+  "class": "models.svm:RbfSVMModel",
+  "folds": [
+    1
+  ],
+  "best_fold": 1,
+  "keep": "best",
+  "results_file": "rbf_svm",
+  "saved": "2026-12-10T01:12:16",
+  "dataset_sha256": "b5ee9917c609116d360b1337a465c74a6ba0e48441e7108afd0ab0615ce44bc7",
+  "params": {
+    "C": [
+      3.0
+    ],
+    "gamma": [
+      0.0025
+    ]
+  },
+  "converted_from": "rbf_svm__channel (old src layout, not retrained)"
+}

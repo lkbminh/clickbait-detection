@@ -1,0 +1,25 @@
+{
+  "model": "vit_b16",
+  "scheme": "channel",
+  "class": "models.vit:ViTModel",
+  "folds": [
+    1
+  ],
+  "best_fold": 1,
+  "keep": "best",
+  "results_file": "vit",
+  "params": {
+    "tail_blocks": 1,
+    "epochs": 8,
+    "warmup_epochs": 1,
+    "patience": 3,
+    "batch_size": 32,
+    "lr_tail": 1e-05,
+    "lr_head": 0.0001,
+    "weight_decay": 0.01,
+    "augment": true,
+    "workers": 6
+  },
+  "saved": "2026-12-10T09:11:54",
+  "dataset_sha256": "b5ee9917c609116d360b1337a465c74a6ba0e48441e7108afd0ab0615ce44bc7"
+}

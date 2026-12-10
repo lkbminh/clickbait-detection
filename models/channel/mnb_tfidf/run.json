@@ -1,0 +1,18 @@
+{
+  "model": "mnb_tfidf",
+  "scheme": "channel",
+  "class": "models.naive_bayes:NaiveBayesModel",
+  "folds": [
+    1
+  ],
+  "best_fold": 1,
+  "keep": "best",
+  "results_file": "nb",
+  "saved": "2026-12-10T01:05:48",
+  "dataset_sha256": "b5ee9917c609116d360b1337a465c74a6ba0e48441e7108afd0ab0615ce44bc7",
+  "params": {
+    "kind": "multinomial",
+    "features": "tfidf"
+  },
+  "converted_from": "mnb_tfidf__channel (old src layout, not retrained)"
+}

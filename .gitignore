@@ -1,0 +1,33 @@
+# --- environment / tooling
+.venv/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.vscode/
+.idea/
+.claude/
+/notebook
+.DS_Store
+Thumbs.db
+clickbait_project/
+final_models/
+
+# --- large or re-downloadable data
+# 2.5 GB of YouTube thumbnails: re-download from dataset.csv's thumbnail_url
+data/thumbnail/
+# GloVe, 1 GB: huggingface.co/stanfordnlp/glove (glove.6B.300d.txt)
+data/vectors/
+
+# --- trained weights (2.5 GB; the RoBERTa and ViT files are over GitHub's 100 MB limit)
+# run.json is kept, so the repo still records what was trained and how
+models/**/*.joblib
+models/**/*.pt
+models/**/*.safetensors
+models/**/*.partial/
+
+# --- old copies, kept locally only
+archive/
+results/archive_*/
+
+# --- logs
+*.log

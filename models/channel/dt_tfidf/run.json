@@ -1,0 +1,18 @@
+{
+  "model": "dt_tfidf",
+  "scheme": "channel",
+  "class": "models.decision_tree:DecisionTreeModel",
+  "folds": [
+    1
+  ],
+  "best_fold": 1,
+  "keep": "best",
+  "results_file": "dt",
+  "saved": "2026-12-10T01:07:04",
+  "dataset_sha256": "b5ee9917c609116d360b1337a465c74a6ba0e48441e7108afd0ab0615ce44bc7",
+  "params": {
+    "features": "tfidf",
+    "vectors": null
+  },
+  "converted_from": "dt_tfidf__channel (old src layout, not retrained)"
+}

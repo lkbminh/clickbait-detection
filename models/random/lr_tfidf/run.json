@@ -1,0 +1,19 @@
+{
+  "model": "lr_tfidf",
+  "scheme": "random",
+  "class": "models.logistic_regression:LogisticRegressionModel",
+  "folds": [
+    -1
+  ],
+  "best_fold": -1,
+  "keep": "best",
+  "results_file": "lr",
+  "saved": "2026-12-10T01:05:43",
+  "dataset_sha256": "b5ee9917c609116d360b1337a465c74a6ba0e48441e7108afd0ab0615ce44bc7",
+  "params": {
+    "features": "tfidf",
+    "vectors": null,
+    "C": null
+  },
+  "converted_from": "lr_tfidf__random (old src layout, not retrained)"
+}

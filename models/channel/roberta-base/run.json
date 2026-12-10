@@ -1,0 +1,21 @@
+{
+  "model": "roberta-base",
+  "scheme": "channel",
+  "class": "models.transformer:TransformerModel",
+  "folds": [
+    1
+  ],
+  "best_fold": 1,
+  "keep": "best",
+  "results_file": "transformer",
+  "saved": "2026-12-10T01:14:11",
+  "dataset_sha256": "b5ee9917c609116d360b1337a465c74a6ba0e48441e7108afd0ab0615ce44bc7",
+  "params": {
+    "model_name": "roberta-base",
+    "max_len": 64,
+    "batch_size": 32,
+    "lr": 2e-05,
+    "epochs": 3
+  },
+  "converted_from": "roberta-base__channel (old src layout, not retrained)"
+}

@@ -1,0 +1,19 @@
+{
+  "model": "linear_svm",
+  "scheme": "random",
+  "class": "models.svm:LinearSVMModel",
+  "folds": [
+    -1
+  ],
+  "best_fold": -1,
+  "keep": "best",
+  "results_file": "linear_svm",
+  "saved": "2026-12-10T01:10:40",
+  "dataset_sha256": "b5ee9917c609116d360b1337a465c74a6ba0e48441e7108afd0ab0615ce44bc7",
+  "params": {
+    "C": [
+      0.03
+    ]
+  },
+  "converted_from": "linear_svm__random (old src layout, not retrained)"
+}

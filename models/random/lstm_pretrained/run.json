@@ -1,0 +1,26 @@
+{
+  "model": "lstm_pretrained",
+  "scheme": "random",
+  "class": "models.lstm:LSTMModel",
+  "folds": [
+    -1
+  ],
+  "best_fold": -1,
+  "keep": "best",
+  "results_file": "lstm",
+  "saved": "2026-12-10T07:28:51",
+  "dataset_sha256": "b5ee9917c609116d360b1337a465c74a6ba0e48441e7108afd0ab0615ce44bc7",
+  "params": {
+    "vectors": "data/vectors/glove.6B.300d.txt",
+    "emb_dim": 300,
+    "hidden_dim": 128,
+    "dropout": 0.4,
+    "max_len": 40,
+    "min_count": 2,
+    "batch_size": 64,
+    "lr": 0.001,
+    "epochs": 20,
+    "patience": 3
+  },
+  "converted_from": "lstm_pretrained__random (old src layout, not retrained)"
+}
