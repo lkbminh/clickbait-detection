@@ -47,11 +47,13 @@ def main():
     cls = model_class(args.model)
     params = {k: v for k, v in vars(args).items() if k not in (*RUN_OPTIONS, "model")}
     if args.final:
-        if args.scheme != "channel" or args.no_save:
-            parser.error("--final trains on every video and always saves; don't combine it with --scheme or --no-save")
+        if args.scheme != "channel" or args.no_save or args.resume_folds:
+            parser.error("--final trains on every video and always saves; don't combine it with --scheme, --no-save "
+                         "or --resume-folds")
         run_final(lambda: cls(**params), params=params)
         return
-    run_experiment(lambda: cls(**params), args.scheme, save=not args.no_save, keep=args.keep, params=params)
+    run_experiment(lambda: cls(**params), args.scheme, save=not args.no_save, keep=args.keep, params=params,
+                   resume=args.resume_folds)
 
 
 if __name__ == "__main__":
