@@ -6,26 +6,18 @@ __pycache__/
 .vscode/
 .idea/
 .claude/
-/notebook
 .DS_Store
 Thumbs.db
 clickbait_project/
 final_models/
 
-# --- large or re-downloadable data
-# 2.5 GB of YouTube thumbnails: re-download from dataset.csv's thumbnail_url
-data/thumbnail/
-# GloVe, 1 GB: huggingface.co/stanfordnlp/glove (glove.6B.300d.txt)
-data/vectors/
-# Frozen multimodal feature caches and optional epoch/optimizer checkpoints
-data/cache/
+# --- local data, including thumbnails, GloVe vectors and fusion caches/checkpoints
+# Files already tracked by Git remain tracked.
+data/
 
 # --- trained weights (2.5 GB; the RoBERTa and ViT files are over GitHub's 100 MB limit)
 # run.json is kept, so the repo still records what was trained and how
-models/**/*.joblib
-models/**/*.pt
-models/**/*.safetensors
-models/**/*.partial/
+models/
 
 # --- old copies, kept locally only
 archive/
