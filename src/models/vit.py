@@ -39,7 +39,7 @@ from torch.utils.data import DataLoader, Dataset
 from torchvision.models import ViT_B_16_Weights, vit_b_16
 from torchvision.transforms import functional as TF
 
-from models.base import BaseModel
+from models.base import BaseModel, fixed_epochs
 from utils.data import IMAGE, LABEL
 from utils.paths import DATA
 
@@ -193,11 +193,12 @@ class ViTModel(BaseModel):
 
         train_loader = make_loader(train[IMAGE], train[LABEL], self.batch_size, self.workers, augment=self.augment,
                                    shuffle=True, generator=torch.Generator().manual_seed(self.seed), persistent=True)
-        val_loader = make_loader(val[IMAGE], val[LABEL], 64, self.workers, persistent=True)
-        y_val = val[LABEL].to_numpy()
+        final = val is None   # the final model: a fixed number of epochs, no early stopping
+        val_loader = None if final else make_loader(val[IMAGE], val[LABEL], 64, self.workers, persistent=True)
+        y_val = None if final else val[LABEL].to_numpy()
 
         best_loss, best_state, best_epoch, stale = float("inf"), None, 0, 0
-        for epoch in range(1, self.epochs + 1):
+        for epoch in range(1, (fixed_epochs(self) if final else self.epochs) + 1):
             start = time.time()
             warm = epoch <= self.warmup_epochs
             net.set_tail_trainable(not warm)   # warm-up: only the new head learns
@@ -215,6 +216,13 @@ class ViTModel(BaseModel):
                 total += loss.item() * len(y)
                 n += len(y)
 
+            if final:   # no validation loss, so the plateau schedule never lowers the learning rate
+                print(f"  epoch {epoch} {'(head only) ' if warm else ''}| train loss {total / n:.3f} | "
+                      f"{time.time() - start:.0f}s", flush=True)
+                best_loss, best_epoch = float("nan"), epoch
+                best_state = {name: {k: v.detach().cpu().clone() for k, v in sd.items()}
+                              for name, sd in net.trainable_state().items()}
+                continue
             val_loss = log_loss(y_val, predict_loader(net, val_loader, self.device))
             scheduler.step(val_loss)
             print(f"  epoch {epoch} {'(head only) ' if warm else ''}| train loss {total / n:.3f} | "

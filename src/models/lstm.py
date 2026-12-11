@@ -26,7 +26,7 @@ import torch.nn as nn
 from torch.nn.utils.rnn import pack_padded_sequence, pad_packed_sequence, pad_sequence
 from torch.utils.data import DataLoader, Dataset
 
-from models.base import BaseModel
+from models.base import BaseModel, fixed_epochs
 from utils.data import LABEL, SEED, TEXT
 from utils.text import dataset_vectors, tokenize
 
@@ -210,13 +210,20 @@ class LSTMModel(BaseModel):
 
         train_loader = DataLoader(TitleDataset(train[TEXT], vocab, train[LABEL]), batch_size=self.batch_size,
                                   shuffle=True, collate_fn=collate)
-        val_loader = DataLoader(TitleDataset(val[TEXT], vocab, val[LABEL]), batch_size=256, collate_fn=collate)
+        final = val is None   # the final model: a fixed number of epochs, no early stopping
+        val_loader = None if final else DataLoader(TitleDataset(val[TEXT], vocab, val[LABEL]), batch_size=256,
+                                                   collate_fn=collate)
         net = LSTMClassifier(len(vocab), self.emb_dim, self.hidden_dim, self.dropout, pretrained).to(self.device)
         optimizer = torch.optim.Adam(net.parameters(), lr=self.lr)
 
         best_loss, best_state, best_epoch, bad = float("inf"), None, 0, 0
-        for epoch in range(1, self.epochs + 1):
+        for epoch in range(1, (fixed_epochs(self) if final else self.epochs) + 1):
             train_loss, _ = run_epoch(net, train_loader, self.device, optimizer)
+            if final:
+                print(f"  epoch {epoch:2d} | train loss {train_loss:.3f}", flush=True)
+                best_epoch, best_loss = epoch, float("nan")
+                best_state = {k: v.detach().cpu().clone() for k, v in net.state_dict().items()}
+                continue
             val_loss, _ = run_epoch(net, val_loader, self.device)
             print(f"  epoch {epoch:2d} | train loss {train_loss:.3f} | val loss {val_loss:.3f}", flush=True)
             if val_loss < best_loss:

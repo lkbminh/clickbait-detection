@@ -12,6 +12,13 @@ For every round of the split (utils.data.iter_splits):
 With keep="best" (the default) only the round with the best test F1 keeps its
 weights. Its test F1 is the luckiest of the 5, so quote the mean over the
 rounds as the model's score, not the kept round's.
+
+The deployed model: run_final(make_model) (train.py --final) trains once on
+every video of dataset.csv. With no validation part, its choices are fixed
+beforehand from the model's channel-fold runs (final_recipe): the median of the
+numbers chosen in the 5 rounds (C, alpha, best epoch), the most common value of
+the others. Its score is the channel-fold score of that model: the final model
+has no test part. Weights: models/final/<model>/ (+ run.json).
 """
 
 import json
@@ -25,9 +32,12 @@ import pandas as pd
 from utils.data import LABEL, SEED, dataset_sha256, iter_splits, load_data
 from utils.evaluation import evaluate
 from utils.paths import WEIGHTS
-from utils.results import save_results, summarise
+from utils.results import load_predictions, load_scores, save_results, summarise
 
-RUN_OPTIONS = ("scheme", "no_save", "keep")   # options of the run, not of the model
+RUN_OPTIONS = ("scheme", "no_save", "keep", "final")   # options of the run, not of the model
+# Columns of a results row that are not a choice of the model (see run_experiment).
+NOT_CHOICES = {"model", "scheme", "fold", "val_f1", "n_train", "n_test", "seconds", "timestamp",
+               "f1", "precision", "recall", "accuracy", "roc_auc", "val_loss", "vocab_size", "n_params"}
 
 
 def add_run_args(parser):
@@ -36,6 +46,9 @@ def add_run_args(parser):
     parser.add_argument("--no-save", action="store_true", help="don't save the trained weights")
     parser.add_argument("--keep", choices=["best", "all"], default="best",
                         help="keep the weights of the round with the best test F1 (default), or of every round")
+    parser.add_argument("--final", action="store_true",
+                        help="train the deployed model on every video, with the settings its channel-fold "
+                             "run chose (run that first); saved to models/final/<model>/")
 
 
 def weights_dir(model, scheme="channel"):
@@ -124,6 +137,88 @@ def run_experiment(make_model, scheme="channel", save=True, keep="best", df=None
         partial.rename(final_dir)
         print(f"weights saved to {final_dir} (folds kept: {folds})")
     return rows
+
+
+def final_recipe(model):
+    """The fixed choices of the final model, from its channel-fold run (results/<file>.csv):
+    for each choice the model made per round, the median when it is a number (5 rounds:
+    always a value that was actually chosen), else the most common value. best_epoch
+    becomes epochs. For grid models the result is the grid entry with those values, so
+    it keeps the grid's types (None, int, str)."""
+    scores = load_scores(model.results_file)
+    rows = scores[(scores["model"] == model.name) & (scores["scheme"] == "channel")]
+    if rows.empty:
+        raise ValueError(f"no channel-fold results for {model.name} in results/{model.results_file}.csv: "
+                         f"run src/train.py on the channel folds first")
+    chosen = {}
+    for col in [c for c in rows.columns if c not in NOT_CHOICES]:
+        values = rows[col]
+        numeric = pd.to_numeric(values, errors="coerce")
+        if numeric.notna().all():
+            chosen[col] = float(np.median(numeric))
+        else:
+            chosen[col] = values.astype(object).where(values.notna(), None).mode(dropna=False).iloc[0]
+    if "best_epoch" in chosen:
+        return {"epochs": int(chosen.pop("best_epoch"))}, rows
+    if hasattr(model, "grid"):
+        matches = [g for g in model.grid() if all(_same(g.get(k), v) for k, v in chosen.items())]
+        if len(matches) != 1:
+            raise ValueError(f"{model.name}: the recipe {chosen} matches {len(matches)} grid entries")
+        return matches[0], rows
+    return chosen, rows
+
+
+def _same(a, b):
+    if a is None or (isinstance(a, float) and np.isnan(a)):
+        return b is None or (isinstance(b, float) and np.isnan(b))
+    try:
+        return float(a) == float(b)
+    except (TypeError, ValueError):
+        return str(a) == str(b)
+
+
+def run_final(make_model, df=None, params=None):
+    """Train the deployed model once on every video (scheme "all") with its fixed recipe, and save it."""
+    df = load_data() if df is None else df
+    model = make_model()
+    recipe, cv_rows = final_recipe(model)
+    model.fixed, model.seed = recipe, SEED
+    name, model_class = model.name, f"{type(model).__module__}:{type(model).__qualname__}"
+    cv = {"fold_f1_mean": round(float(cv_rows["f1"].mean()), 4), "fold_f1_std": round(float(cv_rows["f1"].std()), 4)}
+    try:
+        pred = load_predictions(name, "channel")
+        cv["pooled_f1"] = round(evaluate(pred[LABEL], pred["prob"])["f1"], 4)
+    except FileNotFoundError:
+        pass
+    print(f"final model {name}: {len(df):,} videos, {df['channel_id'].nunique()} channels, "
+          f"{df[LABEL].mean():.1%} clickbait; recipe {recipe}; channel-fold score {cv}", flush=True)
+
+    (_, train, _, _), = iter_splits(df, "all")
+    start = time.time()
+    if model.verbose:
+        print("training on all videos", flush=True)
+    model.fit(df[train], None)
+    seconds = time.time() - start
+
+    final_dir = weights_dir(name, "final")
+    partial = final_dir.with_name(final_dir.name + ".partial")
+    shutil.rmtree(partial, ignore_errors=True)
+    partial.mkdir(parents=True)
+    model.save(partial)
+    (partial / "run.json").write_text(json.dumps({
+        "model": name, "scheme": "final", "class": model_class, "folds": [-1], "best_fold": -1,
+        "results_file": model.results_file, "params": params or {}, "recipe": recipe,
+        "recipe_from": "median / most common choice of the channel-fold rounds (utils.experiment.final_recipe)",
+        "cv_score": cv, "n_train": len(df), "seconds": round(seconds, 1),
+        "saved": datetime.now().isoformat(timespec="seconds"), "dataset_sha256": dataset_sha256(),
+    }, indent=2, default=str), encoding="utf-8")
+    shutil.rmtree(final_dir, ignore_errors=True)
+    partial.rename(final_dir)
+
+    # Sanity check only: these are the training videos, so the score is in-sample, not a result.
+    train_f1 = evaluate(df[LABEL], _checked(model.predict(df), len(df)))["f1"]
+    print(f"saved to {final_dir} in {seconds:.0f}s; in-sample F1 {train_f1:.3f} (sanity check, not a score)")
+    return model
 
 
 def _checked(prob, n):

@@ -42,7 +42,7 @@ from transformers import (AutoModelForSequenceClassification, AutoTokenizer, get
                           set_seed)
 from transformers.utils import logging as hf_logging
 
-from models.base import BaseModel
+from models.base import BaseModel, fixed_epochs
 from utils.data import LABEL, TEXT
 
 hf_logging.set_verbosity_error()   # hide the expected "newly initialized classifier" load report
@@ -120,7 +120,8 @@ class TransformerModel(BaseModel):
         path = local_model_path(self.model_name)
         self.tok = AutoTokenizer.from_pretrained(path)
         train_loader = make_loader(self.tok, train[TEXT], train[LABEL], self.max_len, self.batch_size, True)
-        val_loader = make_loader(self.tok, val[TEXT], val[LABEL], self.max_len, 128, False)
+        final = val is None   # the final model: stop after a fixed epoch of the usual schedule
+        val_loader = None if final else make_loader(self.tok, val[TEXT], val[LABEL], self.max_len, 128, False)
 
         net = AutoModelForSequenceClassification.from_pretrained(path, num_labels=2).to(self.device)
         # AdamW with weight decay; a small learning rate nudges the pretrained weights instead of overwriting them
@@ -129,9 +130,15 @@ class TransformerModel(BaseModel):
         scheduler = get_linear_schedule_with_warmup(optimizer, int(0.1 * total_steps), total_steps)
 
         best_loss, best_state, best_epoch = float("inf"), None, 0
-        for epoch in range(1, self.epochs + 1):
+        # The learning-rate schedule always spans self.epochs, as in the fold runs, so stopping after
+        # epoch k gives the same kind of weights the fold runs kept when their best epoch was k.
+        for epoch in range(1, (fixed_epochs(self) if final else self.epochs) + 1):
             start = time.time()
             train_loss, _ = run_epoch(net, train_loader, self.device, self.use_bf16, optimizer, scheduler)
+            if final:
+                print(f"  epoch {epoch} | train loss {train_loss:.3f} | {time.time() - start:.0f}s", flush=True)
+                best_loss, best_epoch, best_state = float("nan"), epoch, None
+                continue
             val_loss, _ = run_epoch(net, val_loader, self.device, self.use_bf16)
             print(f"  epoch {epoch} | train loss {train_loss:.3f} | val loss {val_loss:.3f} | "
                   f"{time.time() - start:.0f}s", flush=True)
@@ -139,7 +146,8 @@ class TransformerModel(BaseModel):
                 best_loss, best_epoch = val_loss, epoch
                 best_state = {k: v.detach().cpu().clone() for k, v in net.state_dict().items()}
 
-        net.load_state_dict(best_state)
+        if best_state is not None:   # final model: keep the last epoch's weights as they are
+            net.load_state_dict(best_state)
         del optimizer, scheduler, best_state   # free GPU memory before predicting
         torch.cuda.empty_cache()
         self.net = net

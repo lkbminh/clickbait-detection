@@ -10,6 +10,11 @@ fit(train, val) does the same 3 steps for all of them:
 The model is not refitted on train + validation, so every model, classic or
 neural, is trained on exactly the same titles.
 
+The final model (fit(train, None), train.py --final) has no validation part:
+it trains the one setting in self.fixed on every title. An SVM's Platt scaling
+is then fitted on out-of-fold scores of a channel-grouped 5-fold split of the
+training data, so the probabilities are still calibrated for unseen channels.
+
 The whole fitted model (features + classifier) is saved as model.joblib.
 joblib files load only with the same scikit-learn version (pinned in the
 project's .venv) and with src/ importable, since they refer to its classes.
@@ -19,8 +24,10 @@ from pathlib import Path
 
 import joblib
 import numpy as np
+from sklearn.base import clone
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import f1_score
+from sklearn.model_selection import GroupKFold
 
 from models.base import BaseModel
 from utils.data import LABEL, TEXT
@@ -53,8 +60,20 @@ class PlattScaled:
         return np.asarray(self.clf.decision_function(X), dtype=float).reshape(-1, 1)
 
     def fit(self, X_val, y_val):
-        self.platt = LogisticRegression(C=1e6).fit(self._score(X_val), y_val)   # practically unregularised
+        return self.fit_scores(self._score(X_val), y_val)
+
+    def fit_scores(self, scores, y):
+        self.platt = LogisticRegression(C=1e6).fit(np.asarray(scores, dtype=float).reshape(-1, 1), y)   # ~unregularised
         return self
+
+    @classmethod
+    def fit_grouped(cls, clf, X, y, groups, n_splits=5):
+        """Fit clf on all of X, and Platt scaling on out-of-fold scores of a group k-fold
+        (groups = channels): every score comes from a copy that never saw that channel."""
+        scores = np.empty(len(y), dtype=float)
+        for tr, ho in GroupKFold(n_splits=n_splits).split(X, y, groups):
+            scores[ho] = clone(clf).fit(X[tr], y[tr]).decision_function(X[ho])
+        return cls(clf.fit(X, y)).fit_scores(scores, y)
 
     def predict_proba(self, X):
         return self.platt.predict_proba(self._score(X))
@@ -87,6 +106,8 @@ class SklearnModel(BaseModel):
         return [{}]
 
     def fit(self, train, val):
+        if val is None:
+            return self._fit_final(train)
         extractor = self.make_features().fit(train[TEXT])
         X_tr, X_va = extractor.transform(train[TEXT]), extractor.transform(val[TEXT])
 
@@ -103,6 +124,22 @@ class SklearnModel(BaseModel):
         assert list(best_clf.classes_) == [0, 1]
         self.extractor_, self.estimator_ = extractor, best_clf
         self.info = {**best_params}
+        return self
+
+    def _fit_final(self, train):
+        """No validation part: the one setting in self.fixed, trained on every title."""
+        if self.fixed is None:
+            raise ValueError("fit(train, None) needs model.fixed: the setting to train (see utils.experiment.final_recipe)")
+        extractor = self.make_features().fit(train[TEXT])
+        X, y = extractor.transform(train[TEXT]), train[LABEL].to_numpy()
+        clf = self.make_estimator(**self.fixed)
+        if hasattr(clf, "predict_proba"):
+            clf = clf.fit(X, y)
+        else:
+            clf = PlattScaled.fit_grouped(clf, X, y, train["channel_id"].to_numpy())
+        assert list(clf.classes_) == [0, 1]
+        self.extractor_, self.estimator_ = extractor, clf
+        self.info = dict(self.fixed)
         return self
 
     def predict(self, data):

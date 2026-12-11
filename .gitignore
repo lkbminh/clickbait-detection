@@ -27,3 +27,6 @@ results/archive_*/
 
 # --- logs
 *.log
+
+# --- local backups
+backup/

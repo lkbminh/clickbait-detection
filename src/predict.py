@@ -9,6 +9,7 @@ Every training run (src/train.py) keeps the weights of its best round:
 
 Command line (from the project root):
     .venv/Scripts/python.exe src/predict.py lr_tfidf "I Spent 24 Hours In The WORLD'S Smallest Hotel!"
+    .venv/Scripts/python.exe src/predict.py lr_tfidf --scheme final "Some title"   # the model trained on every video
     .venv/Scripts/python.exe src/predict.py roberta-base --url "https://www.youtube.com/watch?v=..."
     .venv/Scripts/python.exe src/predict.py vit_b16 path/to/thumbnail.jpg   # the image model takes image paths
     .venv/Scripts/python.exe src/predict.py lr_tfidf --check      # reload the kept round, re-score its test fold
@@ -71,6 +72,10 @@ def predict_titles(model, inputs, scheme="channel", fold=None):
 def check(model, scheme="channel"):
     """Reload every saved round, score its test fold again, and compare with the saved predictions."""
     info = run_info(model, scheme)
+    if scheme == "final":
+        print("a final model was trained on every video: there is no test part to re-score "
+              f"(its channel-fold score: {info.get('cv_score')})")
+        return
     if info.get("dataset_sha256") != dataset_sha256():
         print("WARNING: data/dataset.csv changed since these weights were saved; the folds may differ,\n"
               "         so a test fold can contain titles its model was trained on.")
@@ -91,7 +96,7 @@ def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("model", nargs="?", help="run name, e.g. lr_tfidf, mnb_tfidf, lstm_pretrained, roberta-base, vit_b16")
     p.add_argument("inputs", nargs="*", help="titles to score (image paths for vit_b16)")
-    p.add_argument("--scheme", choices=["channel", "random"], default="channel")
+    p.add_argument("--scheme", choices=["channel", "random", "final"], default="channel")
     p.add_argument("--fold", type=int, default=None, help="use this saved fold instead of all saved folds")
     p.add_argument("--url", action="append", default=[], help="a YouTube link; its title is fetched (repeatable)")
     p.add_argument("--check", action="store_true", help="re-score the saved test folds")

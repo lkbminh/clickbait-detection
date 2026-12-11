@@ -32,6 +32,9 @@ def iter_splits(df, scheme="channel"):
         one fold, so the model is always tested on channels it has never seen.
     scheme="random": 1 round (fold = -1) using the random train/val/test split.
         Channels overlap between train and test ("known channels").
+    scheme="all": 1 round (fold = -1) for the deployed model (train.py --final): every
+        video in train, val and test empty. Nothing is left to choose on, so the
+        model's settings come from its channel-fold runs (utils.experiment.final_recipe).
 
     Rule for every model, so the comparison is fair: the final model is
     trained on the train part only. The validation part is only for choices
@@ -46,6 +49,9 @@ def iter_splits(df, scheme="channel"):
     elif scheme == "random":
         s = df["random_split"]
         yield -1, s == "train", s == "val", s == "test"
+    elif scheme == "all":
+        everything = pd.Series(True, index=df.index)
+        yield -1, everything, ~everything, ~everything
     else:
         raise ValueError(f"unknown scheme {scheme!r}")
 

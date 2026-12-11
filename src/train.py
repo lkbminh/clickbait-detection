@@ -9,6 +9,8 @@ Examples (from the project root):
     .venv/Scripts/python.exe src/train.py transformer --scheme random
     .venv/Scripts/python.exe src/train.py vit
     .venv/Scripts/python.exe src/train.py lr -h          # the options of one model
+    .venv/Scripts/python.exe src/train.py lr --final     # the deployed model: every video, settings
+                                                         # from the channel-fold run (models/final/lr_tfidf/)
 
 Outputs, for run name <model> (e.g. lr_tfidf) and split <scheme>:
     results/<file>.csv                              scores of every round
@@ -20,7 +22,7 @@ Outputs, for run name <model> (e.g. lr_tfidf) and split <scheme>:
 import argparse
 
 from models import REGISTRY, model_class
-from utils.experiment import RUN_OPTIONS, add_run_args, run_experiment
+from utils.experiment import RUN_OPTIONS, add_run_args, run_experiment, run_final
 
 
 def main():
@@ -40,6 +42,11 @@ def main():
 
     cls = model_class(args.model)
     params = {k: v for k, v in vars(args).items() if k not in (*RUN_OPTIONS, "model")}
+    if args.final:
+        if args.scheme != "channel" or args.no_save:
+            parser.error("--final trains on every video and always saves; don't combine it with --scheme or --no-save")
+        run_final(lambda: cls(**params), params=params)
+        return
     run_experiment(lambda: cls(**params), args.scheme, save=not args.no_save, keep=args.keep, params=params)
 
 

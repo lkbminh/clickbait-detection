@@ -5,6 +5,10 @@ The interface every model follows, text or image, classic or neural.
     model.fit(train, val)                  train / val: DataFrames of dataset.csv rows.
                                            Trains on train only; val is only for choices
                                            (hyperparameters, early stopping, calibration).
+    model.fixed = {...}; model.fit(train, None)
+                                           the final model (train.py --final): no validation
+                                           part, so the choices are fixed beforehand: grid
+                                           settings (C, alpha, ...) or "epochs" to train.
     p = model.predict(data)                p(clickbait), one float in [0, 1] per row, in order.
                                            data: a DataFrame of dataset.csv rows, or a list of
                                            inputs (cleaned titles, or thumbnail paths for the ViT).
@@ -23,6 +27,13 @@ and, for the command line (src/train.py):
 from utils.data import SEED, TEXT
 
 
+def fixed_epochs(model):
+    """How many epochs the final model (fit(train, None)) trains: model.fixed["epochs"]."""
+    if not model.fixed or "epochs" not in model.fixed:
+        raise ValueError("fit(train, None) needs model.fixed = {'epochs': n} (see utils.experiment.final_recipe)")
+    return int(model.fixed["epochs"])
+
+
 class BaseModel:
     input_column = TEXT    # the dataset.csv column predict() reads from a DataFrame
     results_file = None    # results/<results_file>.csv
@@ -31,6 +42,7 @@ class BaseModel:
     def __init__(self):
         self.seed = SEED   # the fold loop sets SEED + fold before fit()
         self.info = {}
+        self.fixed = None  # fit(train, None): the fixed choices (see the docstring)
 
     @property
     def name(self):
