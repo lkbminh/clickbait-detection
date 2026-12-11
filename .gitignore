@@ -17,6 +17,8 @@ final_models/
 data/thumbnail/
 # GloVe, 1 GB: huggingface.co/stanfordnlp/glove (glove.6B.300d.txt)
 data/vectors/
+# Frozen multimodal feature caches and optional epoch/optimizer checkpoints
+data/cache/
 
 # --- trained weights (2.5 GB; the RoBERTa and ViT files are over GitHub's 100 MB limit)
 # run.json is kept, so the repo still records what was trained and how

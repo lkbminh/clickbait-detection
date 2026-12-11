@@ -80,6 +80,7 @@ threadpoolctl
 tokenizers
 tomlkit
 torch
+torchvision
 tornado
 tqdm
 traitlets
