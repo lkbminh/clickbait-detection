@@ -5,6 +5,7 @@ The existing late fusion in src/fusion.py is independent and unchanged.
 
 import hashlib
 import json
+import shutil
 import time
 from pathlib import Path
 
@@ -12,7 +13,7 @@ import numpy as np
 import torch
 from torch import nn
 
-from models.base import BaseModel
+from models.base import BaseModel, fixed_epochs
 from models.fusion_encoders import (FeatureCache, FrozenEncoders, atomic_torch_save,
                                    feature_batch, paired_inputs)
 from utils.data import IMAGE, LABEL, TEXT
@@ -28,7 +29,8 @@ class FrozenFusionModel(BaseModel):
     def __init__(self, encoder_source="pretrained", text_run="roberta-base", image_run="vit_b16",
                  max_len=64, hidden_dim=256, dropout=0.3, batch_size=64, encode_batch_size=8,
                  lr=1e-3, epochs=30, patience=5, weight_decay=0.01, accumulation_steps=1,
-                 cache_dir=None, checkpoint_dir=None, resume=False, device="auto", run_name=None):
+                 cache_dir=None, checkpoint_dir=None, resume=False, device="auto", run_name=None,
+                 clear_cache=False):
         super().__init__()
         if encoder_source not in ("pretrained", "saved"):
             raise ValueError("encoder_source must be pretrained or saved")
@@ -55,6 +57,7 @@ class FrozenFusionModel(BaseModel):
         self.lr, self.epochs, self.patience, self.weight_decay = lr, epochs, patience, weight_decay
         self.accumulation_steps = accumulation_steps
         self.cache_dir = str(cache_dir) if cache_dir is not None else None
+        self.clear_cache = bool(clear_cache)
         self.checkpoint_dir = str(checkpoint_dir) if checkpoint_dir is not None else None
         self.resume, self.device_option, self.run_name = resume, device, run_name
         self.device = torch.device("cuda" if device == "auto" and torch.cuda.is_available()
@@ -83,6 +86,9 @@ class FrozenFusionModel(BaseModel):
         parser.add_argument("--weight-decay", type=float, default=0.01)
         parser.add_argument("--accumulation-steps", type=int, default=1)
         parser.add_argument("--cache-dir", help="optional frozen feature cache; see docs/fusion_models.md for disk use")
+        parser.add_argument("--clear-cache", action="store_true",
+                            help="delete each round's cached features once the round is scored (saves disk "
+                                 "when every round has its own encoders, e.g. --encoder-source saved)")
         parser.add_argument("--checkpoint-dir", help="optional per-epoch resumable training checkpoints")
         parser.add_argument("--resume", action="store_true", help="resume matching epoch checkpoints when present")
         parser.add_argument("--device", choices=("auto", "cpu", "cuda"), default="auto")
@@ -91,7 +97,7 @@ class FrozenFusionModel(BaseModel):
     def config(self):
         names = ("encoder_source", "text_run", "image_run", "max_len", "hidden_dim", "dropout", "batch_size",
                  "encode_batch_size", "lr", "epochs", "patience", "weight_decay", "accumulation_steps",
-                 "cache_dir", "checkpoint_dir", "resume", "run_name")
+                 "cache_dir", "clear_cache", "checkpoint_dir", "resume", "run_name")
         return {**{key: getattr(self, key) for key in names}, "device": self.device_option}
 
     def set_split(self, scheme, fold):
@@ -147,7 +153,7 @@ class FrozenFusionModel(BaseModel):
         if self.checkpoint_dir is None:
             return None
         config = self.config()
-        for key in ("resume", "checkpoint_dir", "cache_dir", "device"):
+        for key in ("resume", "checkpoint_dir", "cache_dir", "clear_cache", "device"):
             config.pop(key)
         identity = {"config": config, "model": type(self).__name__, "seed": self.seed,
                     "split": self.split_context, "encoders": self.encoders.fingerprint(),
@@ -161,13 +167,19 @@ class FrozenFusionModel(BaseModel):
         return Path(self.checkpoint_dir) / self.name / f"{digest.hexdigest()}.pt"
 
     def fit(self, train, val):
-        train_rows, val_rows = paired_inputs(train), paired_inputs(val)
-        y_train, y_val = self._labels(train), self._labels(val)
-        if "video_id" in train and "video_id" in val and set(train.video_id) & set(val.video_id):
+        # val=None: the final model (train.py --final). No validation part, so it trains a fixed
+        # number of epochs (model.fixed["epochs"], the channel-fold runs' median best epoch) at a
+        # constant learning rate and keeps the last epoch's head.
+        final = val is None
+        epochs = fixed_epochs(self) if final else self.epochs
+        train_rows, val_rows = paired_inputs(train), ([] if final else paired_inputs(val))
+        y_train = self._labels(train)
+        y_val = np.empty(0, dtype=np.float32) if final else self._labels(val)
+        if not final and "video_id" in train and "video_id" in val and set(train.video_id) & set(val.video_id):
             raise ValueError("train and validation video IDs overlap")
         torch.manual_seed(self.seed)
         self._ensure_encoders(train_rows)
-        train_paths, val_paths = self._prepare(train_rows), self._prepare(val_rows)
+        train_paths, val_paths = self._prepare(train_rows), (None if final else self._prepare(val_rows))
         if train_paths is not None:
             # Frozen encoders are not needed while the cached fusion head trains.
             self.encoders.cpu()
@@ -192,7 +204,7 @@ class FrozenFusionModel(BaseModel):
                 torch.cuda.set_rng_state_all(state["cuda_rng"])
             print(f"  resumed after epoch {state['epoch']} from {checkpoint}", flush=True)
 
-        for epoch in range(start_epoch, self.epochs + 1):
+        for epoch in range(start_epoch, epochs + 1):
             if stale >= self.patience:
                 break
             started = time.time()
@@ -222,13 +234,18 @@ class FrozenFusionModel(BaseModel):
                     optimizer.step()
                     optimizer.zero_grad(set_to_none=True)
                     pending_samples = pending_batches = 0
-            val_loss = self._validation_loss(val_rows, val_paths, y_val)
-            scheduler.step(val_loss)
-            if val_loss < best_loss:
-                best_loss, best_epoch, stale = val_loss, epoch, 0
+            if final:   # nothing to choose on: keep the latest epoch
+                val_loss = best_loss = float("nan")
+                best_epoch = epoch
                 best_state = {k: v.detach().cpu().clone() for k, v in self.head.state_dict().items()}
             else:
-                stale += 1
+                val_loss = self._validation_loss(val_rows, val_paths, y_val)
+                scheduler.step(val_loss)
+                if val_loss < best_loss:
+                    best_loss, best_epoch, stale = val_loss, epoch, 0
+                    best_state = {k: v.detach().cpu().clone() for k, v in self.head.state_dict().items()}
+                else:
+                    stale += 1
             if checkpoint is not None:
                 atomic_torch_save({"head": self.head.state_dict(), "optimizer": optimizer.state_dict(),
                                    "scheduler": scheduler.state_dict(), "best": best_state,
@@ -245,6 +262,18 @@ class FrozenFusionModel(BaseModel):
                      "trainable_params": sum(p.numel() for p in self.head.parameters()),
                      "encoder_source": self.encoder_source, "encoder_params_frozen": True}
         return self
+
+    def release_cache(self):
+        """With --clear-cache: delete the cached features of this model's encoders, once the
+        round is scored. Called by utils.experiment; a no-op otherwise."""
+        if not (self.clear_cache and self.cache_dir and self.encoders is not None):
+            return
+        folder = Path(self.cache_dir) / self.encoders.fingerprint()
+        if folder.is_dir():
+            shutil.rmtree(folder / self.feature_mode, ignore_errors=True)
+            if not any(folder.iterdir()):
+                folder.rmdir()
+            print(f"  cleared feature cache {folder / self.feature_mode}", flush=True)
 
     @torch.no_grad()
     def _validation_loss(self, rows, paths, labels):

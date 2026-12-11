@@ -107,6 +107,8 @@ def run_experiment(make_model, scheme="channel", save=True, keep="best", df=None
             folder = partial / fold_dir_name(fold)
             folder.mkdir(exist_ok=True)
             model.save(folder)
+        if hasattr(model, "release_cache"):
+            model.release_cache()   # fusion models with --clear-cache: this round's features are done
         del model   # free (GPU) memory before the next round
 
         scores = evaluate(te[LABEL], prob)
@@ -189,6 +191,8 @@ def run_final(make_model, df=None, params=None):
     model = make_model()
     recipe, cv_rows = final_recipe(model)
     model.fixed, model.seed = recipe, SEED
+    if hasattr(model, "set_split"):
+        model.set_split("final", -1)   # fusion models: --encoder-source saved reads models/final/<encoder>/
     name, model_class = model.name, f"{type(model).__module__}:{type(model).__qualname__}"
     cv = {"fold_f1_mean": round(float(cv_rows["f1"].mean()), 4), "fold_f1_std": round(float(cv_rows["f1"].std()), 4)}
     try:
@@ -224,6 +228,8 @@ def run_final(make_model, df=None, params=None):
     # Sanity check only: these are the training videos, so the score is in-sample, not a result.
     train_f1 = evaluate(df[LABEL], _checked(model.predict(df), len(df)))["f1"]
     print(f"saved to {final_dir} in {seconds:.0f}s; in-sample F1 {train_f1:.3f} (sanity check, not a score)")
+    if hasattr(model, "release_cache"):
+        model.release_cache()
     return model
 
 
