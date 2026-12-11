@@ -8,6 +8,7 @@ import hashlib
 import json
 import os
 import tempfile
+import time
 from pathlib import Path
 
 import torch
@@ -25,7 +26,16 @@ def atomic_torch_save(value, path):
         temp = Path(f.name)
     try:
         torch.save(value, temp)
-        os.replace(temp, path)
+        # On Windows the target can be briefly locked (antivirus or the search indexer reading the
+        # file just written): retry for about half a minute before giving up.
+        for attempt in range(12):
+            try:
+                os.replace(temp, path)
+                break
+            except PermissionError:
+                if attempt == 11:
+                    raise
+                time.sleep(min(0.5 * 2 ** attempt, 5))
     finally:
         temp.unlink(missing_ok=True)
 

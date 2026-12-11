@@ -99,7 +99,10 @@ def run_experiment(make_model, scheme="channel", save=True, keep="best", df=None
 
     final_dir = weights_dir(run["model"], scheme)
     partial = final_dir.with_name(final_dir.name + ".partial")
-    identity = {**run, "class": model_class, "params": params or {}, "dataset_sha256": dataset_sha256()}
+    # The fusion models' own --resume (continue from the last epoch checkpoint) gives the same
+    # result as an uninterrupted round, so it may differ between the crashed run and its rerun.
+    same_result = {k: v for k, v in (params or {}).items() if k != "resume"}
+    identity = {**run, "class": model_class, "params": same_result, "dataset_sha256": dataset_sha256()}
     if resume and not save:
         raise ValueError("--resume-folds needs the saved rounds: don't combine it with --no-save")
     if save:
