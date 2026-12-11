@@ -30,6 +30,10 @@ REGISTRY = {
     "lstm": ("models.lstm", "LSTMModel", "bidirectional LSTM on title tokens"),
     "transformer": ("models.transformer", "TransformerModel", "fine-tuned RoBERTa on titles"),
     "vit": ("models.vit", "ViTModel", "partly fine-tuned ViT-B/16 on thumbnails"),
+    "mlp_fusion": ("models.mlp_fusion", "MLPFusionModel", "frozen RoBERTa + ViT CLS vectors with an MLP"),
+    "cross_attention_fusion": ("models.cross_attention_fusion", "CrossAttentionFusionModel",
+                               "frozen RoBERTa + ViT tokens with bidirectional cross-attention"),
+    "tfidf_vit_fusion": ("models.tfidf_vit_fusion", "TfidfViTFusionModel", "train-only TF-IDF + frozen ViT CLS with an MLP"),
 }
 
 

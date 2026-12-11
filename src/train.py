@@ -1,6 +1,7 @@
 """
 Train one model on one split: every round trained, scored and its predictions
-saved, and the best round's weights kept (see utils/experiment.py).
+saved. Legacy models keep the best round; frozen fusion models keep all rounds
+by default (see utils/experiment.py).
 
 Examples (from the project root):
     .venv/Scripts/python.exe src/train.py lr
@@ -8,6 +9,9 @@ Examples (from the project root):
     .venv/Scripts/python.exe src/train.py lstm --vectors data/vectors/glove.6B.300d.txt
     .venv/Scripts/python.exe src/train.py transformer --scheme random
     .venv/Scripts/python.exe src/train.py vit
+    .venv/Scripts/python.exe src/train.py mlp_fusion --cache-dir data/cache/fusion
+    .venv/Scripts/python.exe src/train.py cross_attention_fusion --batch-size 4
+    .venv/Scripts/python.exe src/train.py tfidf_vit_fusion --cache-dir data/cache/fusion
     .venv/Scripts/python.exe src/train.py lr -h          # the options of one model
     .venv/Scripts/python.exe src/train.py lr --final     # the deployed model: every video, settings
                                                          # from the channel-fold run (models/final/lr_tfidf/)

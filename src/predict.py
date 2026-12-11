@@ -25,6 +25,7 @@ From Python or a notebook (with src/ on sys.path):
 """
 
 import argparse
+import gc
 import json
 
 import numpy as np
@@ -63,10 +64,36 @@ def predict_titles(model, inputs, scheme="channel", fold=None):
     when the model reads images; the average over the saved folds (or one fold)."""
     info = run_info(model, scheme)
     folds = info["folds"] if fold is None else [fold]
-    models = [load_model(model, scheme, f) for f in folds]
-    if models[0].input_column == "title_clean":
+    cls = class_from_path(info["class"])
+    if isinstance(cls.input_column, tuple):
+        raise ValueError("this model needs paired titles and images; use predict_pairs() or --image")
+    if cls.input_column == "title_clean":
         inputs = [clean_title(t) for t in inputs]
-    return np.mean([m.predict(list(inputs)) for m in models], axis=0)
+    return _predict_folds(model, list(inputs), scheme, folds)
+
+
+def _predict_folds(model, inputs, scheme, folds):
+    # Load one fold at a time: five copies of the heavy fusion need not fit in VRAM.
+    total = None
+    for fold in folds:
+        instance = load_model(model, scheme, fold)
+        probability = np.asarray(instance.predict(inputs), dtype=float)
+        total = probability.copy() if total is None else total + probability
+        del instance
+        gc.collect()
+    return total / len(folds)
+
+
+def predict_pairs(model, titles, images, scheme="channel", fold=None):
+    """p(clickbait) for matched title/thumbnail lists, averaged over saved folds."""
+    titles, images = list(titles), list(images)
+    if len(titles) != len(images):
+        raise ValueError("give exactly one image per title, in the same order")
+    info = run_info(model, scheme)
+    if not isinstance(class_from_path(info["class"]).input_column, tuple):
+        raise ValueError("predict_pairs is only for multimodal models")
+    folds = info["folds"] if fold is None else [fold]
+    return _predict_folds(model, list(zip(titles, images)), scheme, folds)
 
 
 def check(model, scheme="channel"):
@@ -99,6 +126,8 @@ def main():
     p.add_argument("--scheme", choices=["channel", "random", "final"], default="channel")
     p.add_argument("--fold", type=int, default=None, help="use this saved fold instead of all saved folds")
     p.add_argument("--url", action="append", default=[], help="a YouTube link; its title is fetched (repeatable)")
+    p.add_argument("--image", action="append", default=[],
+                   help="thumbnail path for a fusion model; repeat once per title in matching order")
     p.add_argument("--check", action="store_true", help="re-score the saved test folds")
     p.add_argument("--list", action="store_true", help="list the saved runs")
     args = p.parse_intermixed_args()   # allows options between the model name and the inputs
@@ -113,7 +142,16 @@ def main():
     inputs = list(args.inputs) + [get_video(u)["title"] for u in args.url]
     if not inputs:
         p.error("give at least one title (or image path) or --url")
-    for text, prob in zip(inputs, predict_titles(args.model, inputs, args.scheme, args.fold)):
+    paired = isinstance(class_from_path(run_info(args.model, args.scheme)["class"]).input_column, tuple)
+    if paired:
+        if len(args.image) != len(inputs):
+            p.error("fusion models require one --image per title, in matching order")
+        probabilities = predict_pairs(args.model, inputs, args.image, args.scheme, args.fold)
+    else:
+        if args.image:
+            p.error("--image is for fusion models; pass image paths positionally for vit_b16")
+        probabilities = predict_titles(args.model, inputs, args.scheme, args.fold)
+    for text, prob in zip(inputs, probabilities):
         print(f"{prob:.3f}  {'CLICKBAIT' if prob >= 0.5 else 'not clickbait':13s}  {text}")
 
 

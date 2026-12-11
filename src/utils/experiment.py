@@ -12,6 +12,8 @@ For every round of the split (utils.data.iter_splits):
 With keep="best" (the default) only the round with the best test F1 keeps its
 weights. Its test F1 is the luckiest of the 5, so quote the mean over the
 rounds as the model's score, not the kept round's.
+The new frozen fusion models default to keep="all" and rank any requested
+best-fold checkpoint by validation F1. Existing models retain their policy.
 
 The deployed model: run_final(make_model) (train.py --final) trains once on
 every video of dataset.csv. With no validation part, its choices are fixed
@@ -45,7 +47,7 @@ def add_run_args(parser):
     parser.add_argument("--scheme", choices=["channel", "random"], default="channel")
     parser.add_argument("--no-save", action="store_true", help="don't save the trained weights")
     parser.add_argument("--keep", choices=["best", "all"], default="best",
-                        help="keep the weights of the round with the best test F1 (default), or of every round")
+                        help="keep one selected round or all; fusion defaults to all and selects by validation F1")
     parser.add_argument("--final", action="store_true",
                         help="train the deployed model on every video, with the settings its channel-fold "
                              "run chose (run that first); saved to models/final/<model>/")
@@ -76,6 +78,7 @@ def run_experiment(make_model, scheme="channel", save=True, keep="best", df=None
     first = make_model()
     run = {"model": first.name, "scheme": scheme}
     results_file, model_class = first.results_file, f"{type(first).__module__}:{type(first).__qualname__}"
+    selection_metric = getattr(first, "selection_metric", "f1")
     del first
     print("run:", run, flush=True)
 
@@ -91,6 +94,8 @@ def run_experiment(make_model, scheme="channel", save=True, keep="best", df=None
         tr, va, te = df[train], df[val], df[test]
         model = make_model()
         model.seed = SEED + fold
+        if hasattr(model, "set_split"):
+            model.set_split(scheme, fold)
         if model.verbose:
             print(f"fold {fold}", flush=True)
         model.fit(tr, va)
@@ -121,7 +126,7 @@ def run_experiment(make_model, scheme="channel", save=True, keep="best", df=None
 
     if save:
         folds = [r["fold"] for r in rows]
-        best = max(rows, key=lambda r: r["f1"])["fold"]
+        best = max(rows, key=lambda r: r[selection_metric])["fold"]
         if keep == "best":
             for fold in folds:
                 if fold != best and fold >= 0:
@@ -129,6 +134,7 @@ def run_experiment(make_model, scheme="channel", save=True, keep="best", df=None
             folds = [best]
         (partial / "run.json").write_text(json.dumps({
             **run, "class": model_class, "folds": folds, "best_fold": best, "keep": keep,
+            "best_fold_metric": selection_metric,
             "results_file": results_file, "params": params or {},
             "saved": datetime.now().isoformat(timespec="seconds"),
             "dataset_sha256": dataset_sha256(),
