@@ -23,7 +23,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from models.cross_attention_fusion import CrossAttentionFusionHead, CrossAttentionFusionModel
 from models.fusion_encoders import FeatureCache, FrozenEncoders, feature_batch, paired_inputs, saved_encoder_folder
 from models.mlp_fusion import MLPFusionHead, MLPFusionModel
-from models.tfidf_vit_fusion import TfidfViTFusionHead, TfidfViTFusionModel
+from models.tfidf_vit_fusion import TfidfViTFusionHead, TfidfViTFusionModel, TfidfViTMLPHead
 
 
 def tiny_vision(*args, **kwargs):
@@ -242,7 +242,7 @@ class PipelineTests(unittest.TestCase):
     def test_tfidf_train_only_vocabulary_and_round_trip(self):
         train, val = self.frame.iloc[:6].copy(), self.frame.iloc[6:].copy()
         val["title_clean"] = ["heldoutonly unseenword", "big snake"]
-        model = TfidfViTFusionModel(min_df=1, hidden_dim=8, second_hidden_dim=4,
+        model = TfidfViTFusionModel(min_df=1, hidden_dim=8, second_hidden_dim=4, head="deep",
                                     batch_size=2, epochs=2, cache_dir=self.root / "cache")
         with patch("models.vit.PartialViT", side_effect=tiny_vision):
             model.fit(train, val)
@@ -279,11 +279,63 @@ class PipelineTests(unittest.TestCase):
         nn.functional.cross_entropy(logits, torch.tensor([0, 1])).backward()
         self.assertGreater(text.grad.abs().sum().item(), 0)
         self.assertGreater(image.grad.abs().sum().item(), 0)
-        model = TfidfViTFusionModel()
+        model = TfidfViTFusionModel(head="deep")
         torch.testing.assert_close(model._probabilities(logits), logits.softmax(-1)[:, 1])
         torch.testing.assert_close(model._loss(logits, torch.tensor([0., 1.])),
                                    nn.functional.cross_entropy(logits, torch.tensor([0, 1]), reduction="sum"))
 
+
+    def test_tfidf_mlp_head_matches_mlp_fusion(self):
+        head = TfidfViTMLPHead(text_dim=5, image_dim=8, hidden_dim=4, dropout=0)
+        text, image = torch.rand(2, 1, 5, requires_grad=True), torch.randn(2, 1, 8, requires_grad=True)
+        logits = head(text, image)
+        self.assertEqual(logits.shape, (2,))
+        targets = torch.tensor([0., 1.])
+        model = TfidfViTFusionModel()
+        self.assertEqual((model.head_type, model.hidden_dim), ("mlp", 256))
+        model._loss(logits, targets).backward()
+        self.assertGreater(text.grad.abs().sum().item(), 0)
+        self.assertGreater(image.grad.abs().sum().item(), 0)
+        torch.testing.assert_close(model._probabilities(logits), logits.sigmoid())
+        torch.testing.assert_close(model._loss(logits.detach(), targets),
+                                   nn.functional.binary_cross_entropy_with_logits(logits.detach(), targets,
+                                                                                  reduction="sum"))
+        # Same layout as mlp_fusion: LayerNorm on the image only, one hidden layer, one output.
+        self.assertIsInstance(head.image_norm, nn.LayerNorm)
+        self.assertEqual([m.out_features for m in head.classifier if isinstance(m, nn.Linear)], [4, 1])
+        self.assertEqual(TfidfViTFusionModel(head="deep").hidden_dim, 512)
+        self.assertEqual(TfidfViTFusionModel(head="mlp", hidden_dim=8).hidden_dim, 8)
+
+    def test_tfidf_mlp_head_round_trip_and_legacy_checkpoint(self):
+        train, val = self.frame.iloc[:6].copy(), self.frame.iloc[6:].copy()
+        model = TfidfViTFusionModel(min_df=1, hidden_dim=8, batch_size=2, epochs=2)
+        with patch("models.vit.PartialViT", side_effect=tiny_vision):
+            model.fit(train, val)
+        self.assertIsInstance(model.head, TfidfViTMLPHead)
+        self.assertEqual(model.head.classifier[0].in_features, len(model.encoders.vectorizer.vocabulary_) + 8)
+        predicted = model.predict(val)
+        self.assertTrue(((0 <= predicted) & (predicted <= 1)).all())
+        folder = self.root / "tfidf_mlp_saved"
+        model.save(folder)
+        with patch("models.vit.PartialViT", side_effect=tiny_vision):
+            loaded = TfidfViTFusionModel.load(folder, device="cpu")
+        self.assertEqual(loaded.head_type, "mlp")
+        np.testing.assert_allclose(loaded.predict(val), predicted, rtol=1e-5, atol=1e-6)
+
+        # A checkpoint saved before the head option existed has no "head" key and must load as deep.
+        deep = TfidfViTFusionModel(min_df=1, hidden_dim=8, second_hidden_dim=4, head="deep", batch_size=2, epochs=1)
+        with patch("models.vit.PartialViT", side_effect=tiny_vision):
+            deep.fit(train, val)
+        legacy = self.root / "tfidf_legacy"
+        deep.save(legacy)
+        saved = torch.load(legacy / "fusion.pt", map_location="cpu", weights_only=True)
+        del saved["config"]["head"]
+        torch.save(saved, legacy / "fusion.pt")
+        with patch("models.vit.PartialViT", side_effect=tiny_vision):
+            old = TfidfViTFusionModel.load(legacy, device="cpu")
+        self.assertEqual(old.head_type, "deep")
+        self.assertIsInstance(old.head, TfidfViTFusionHead)
+        np.testing.assert_allclose(old.predict(val), deep.predict(val), rtol=1e-5, atol=1e-6)
 
 if __name__ == "__main__":
     unittest.main()

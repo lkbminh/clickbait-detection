@@ -320,12 +320,18 @@ class FrozenFusionModel(BaseModel):
                            "class": type(self).__name__, "split": self.split_context}, folder / "fusion.pt")
 
     @classmethod
+    def _upgrade_config(cls, config):
+        """Fill in settings that checkpoints saved before they existed don't record."""
+        return config
+
+    @classmethod
     def load(cls, folder, device="auto"):
         folder = Path(folder)
         saved = torch.load(folder / "fusion.pt", map_location="cpu", weights_only=True)
         if saved["class"] != cls.__name__:
             raise ValueError("checkpoint belongs to a different fusion architecture")
-        config = {**saved["config"], "device": device, "resume": False, "checkpoint_dir": None, "cache_dir": None}
+        config = {**cls._upgrade_config(dict(saved["config"])),
+                  "device": device, "resume": False, "checkpoint_dir": None, "cache_dir": None}
         model = cls(**config)
         model.encoders = cls.encoder_type.load(folder / "encoders").to(model.device)
         model.head = model.make_head(saved["dim"]).to(model.device)

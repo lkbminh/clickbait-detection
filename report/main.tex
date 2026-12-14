@@ -1,0 +1,725 @@
+% ================================================================
+%  IT3052E -- Fundamentals of Optimization
+%  Project 06: Travelling Salesman Problem with Time Windows
+%  Overleaf-compatible LaTeX template | Group 15
+%
+%  QUICK-START
+%  -----------
+%  1. Upload this file to Overleaf (New Project > Upload).
+%  2. Upload your SOICT logo as "soict_logo.png" to the project
+%     root, or remove/replace the \includegraphics in the header.
+%  3. Upload any figure images referenced below.
+%  4. Compile with pdfLaTeX (default on Overleaf).
+% ================================================================
+
+\documentclass[12pt, a4paper]{article}
+
+
+% ================================================================
+% CORE PACKAGES
+% ================================================================
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}                  % Clean vector fonts
+\usepackage[english]{babel}
+
+% Page geometry ─────────────────────────────────────────────────
+\usepackage[
+    top    = 1.5cm,
+    bottom = 1.5cm,
+    left   = 2cm,
+    right  = 2cm,
+    headheight = 1.6cm,
+    includehead
+    % Enough room for logo + text
+]{geometry}
+\usepackage[export]{adjustbox}
+
+
+% ================================================================
+% COLOURS
+% ================================================================
+\usepackage{xcolor}
+
+% Brand colours
+\definecolor{soictred}{RGB}{192, 0, 0}
+\definecolor{soictblue}{RGB}{0, 70, 127}
+
+% Code-listing colours
+\definecolor{clrBg}{rgb}{0.97, 0.97, 0.95}
+\definecolor{clrGreen}{rgb}{0.13, 0.54, 0.13}
+\definecolor{clrGray}{rgb}{0.50, 0.50, 0.50}
+\definecolor{clrPurple}{rgb}{0.55, 0.00, 0.75}
+\definecolor{clrBlue}{rgb}{0.10, 0.10, 0.75}
+\definecolor{clrOrange}{rgb}{0.85, 0.40, 0.00}
+
+
+% ================================================================
+% HEADER / FOOTER
+% ================================================================
+\usepackage{fancyhdr}
+\usepackage{lastpage}
+
+\pagestyle{fancy}
+\fancyhf{}                            % Clear defaults
+
+% ── Left: university logo ────────────────────────────────────────
+% Upload "soict_logo.png" to your Overleaf project root.
+% If you do not have the logo, replace the \includegraphics line
+% with plain text, e.g.:  \textbf{SOICT | HUST}
+\fancyhead[L]{%
+    % The valign=c perfectly centers the middle of the image
+    \includegraphics[height=1.25cm, valign=c]{soict_logo.png}% 
+}
+
+\fancyhead[R]{%
+    % Creates a 1.5cm tall box, width is 60% of text width, 's' stretches the inside
+    \parbox[c][1.5cm][c]{0.6\textwidth}{% 
+        \raggedleft \footnotesize
+        School of Information and Communication Technology \par 
+        Introduction to Artificial Intelligence -- IT3160E           \par 
+        Semester 2026.1
+    }%
+}
+
+\fancyfoot[C]{\thepage}
+\renewcommand{\headrulewidth}{0.5pt}
+
+
+% ================================================================
+% MATHEMATICS
+% ================================================================
+\usepackage{amsmath, amssymb, amsthm, mathtools}
+
+% Common theorem-like environments
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{corollary}[theorem]{Corollary}
+\theoremstyle{definition}
+\newtheorem{definition}{Definition}[section]
+\newtheorem{example}{Example}[section]
+\theoremstyle{remark}
+\newtheorem{remark}{Remark}[section]
+
+
+% ================================================================
+% FIGURES & GRAPHICS
+% ================================================================
+\usepackage{graphicx}
+\usepackage{float}                    % [H] placement specifier
+\usepackage{caption}
+\usepackage{subcaption}               % subfigures: \begin{subfigure}
+\usepackage{wrapfig}                  % text-wrapped figures
+
+% Default caption style
+\captionsetup{
+    font      = small,
+    labelfont = bf,
+    skip      = 6pt,
+}
+
+
+% ================================================================
+% TABLES
+% ================================================================
+\usepackage{booktabs}                 % \toprule, \midrule, \bottomrule
+\usepackage{multirow}                 % \multirow
+\usepackage{array}                    % column-type extensions
+\usepackage{longtable}                % tables that span pages
+\usepackage{tabularx}                 % auto-width columns
+
+
+% ================================================================
+% PSEUDOCODE / ALGORITHMS
+% ================================================================
+% algorithm2e gives the same "Algorithm N:" ruled box style
+% used in the original report.
+%
+% Options:
+%   ruled        – ruled box around the algorithm
+%   vlined       – vertical lines for nested blocks
+%   linesnumbered – line numbers on the left
+% ----------------------------------------------------------------
+\usepackage[ruled, vlined, linesnumbered, algo2e]{algorithm2e}
+
+\SetAlFnt{\small}
+\SetAlCapFnt{\small}
+\SetAlCapNameFnt{\small}
+
+% Convenience: upright text inside math in algorithms
+\newcommand{\algotexttt}[1]{\texttt{#1}}
+
+
+% ================================================================
+% CODE SYNTAX HIGHLIGHTING  (listings — no shell-escape needed)
+% ================================================================
+% Two ready-to-use styles are defined below.  Pick the one that
+% matches your language, or define your own following the same
+% pattern.
+%
+% ALTERNATIVE: If you prefer the "minted" package (richer themes
+% like Pygments), enable it by uncommenting the block below.
+% In Overleaf you must also go to:
+%   Menu → Compiler settings → Enable "shell escape"
+%
+% \usepackage{minted}
+% \usemintedstyle{friendly}
+% \setminted{
+%     fontsize=\footnotesize,
+%     linenos=true,
+%     frame=single,
+%     breaklines=true,
+%     bgcolor=clrBg,
+% }
+% Then use:  \begin{minted}{python} … \end{minted}
+% ----------------------------------------------------------------
+\usepackage{listings}
+
+% ── Shared base settings ─────────────────────────────────────────
+\lstset{
+    basicstyle       = \ttfamily\footnotesize,
+    backgroundcolor  = \color{clrBg},
+    commentstyle     = \color{clrGreen}\itshape,
+    keywordstyle     = \color{clrBlue}\bfseries,
+    stringstyle      = \color{clrPurple},
+    numberstyle      = \tiny\color{clrGray},
+    numbers          = left,
+    numbersep        = 8pt,
+    xleftmargin      = 18pt,
+    framexleftmargin = 14pt,
+    frame            = single,
+    rulecolor        = \color{gray!50},
+    breaklines       = true,
+    breakatwhitespace= false,
+    captionpos       = b,
+    keepspaces       = true,
+    showstringspaces = false,
+    showtabs         = false,
+    tabsize          = 4,
+}
+
+% ── Python style ─────────────────────────────────────────────────
+\lstdefinestyle{python}{
+    language    = Python,
+    morekeywords= {True, False, None, self, def, class, return,
+                   import, from, as, with, yield, lambda,
+                   raise, try, except, finally},
+    keywordstyle= \color{clrBlue}\bfseries,
+    stringstyle = \color{clrOrange},
+}
+
+% ── C++ style ────────────────────────────────────────────────────
+\lstdefinestyle{cpp}{
+    language    = C++,
+    morekeywords= {nullptr, auto, constexpr, override, final,
+                   int64_t, uint64_t, size_t},
+}
+
+% ── Generic / plain text style ───────────────────────────────────
+\lstdefinestyle{plain}{
+    language  = {},             % no keyword highlighting
+    numbers   = none,
+    frame     = tb,
+}
+
+% Usage:
+%   \begin{lstlisting}[style=python, caption={…}, label={lst:…}]
+%   … your code …
+%   \end{lstlisting}
+
+
+% ================================================================
+% SECTION FORMATTING
+% ================================================================
+\usepackage{titlesec}
+
+% e.g.  "2.  Modeling the Problem"  with a thin rule underneath
+\titleformat{\section}
+    {\large\bfseries}
+    {\thesection.}
+    {0.6em}
+    {}
+    [\vspace{2pt}\rule{\linewidth}{0.4pt}\vspace{-4pt}]
+
+\titleformat{\subsection}
+    {\normalsize\bfseries}
+    {\thesubsection}
+    {0.6em}
+    {}
+
+\titleformat{\subsubsection}
+    {\normalsize\bfseries}
+    {\thesubsubsection}
+    {0.6em}
+    {}
+
+% \paragraph used as a labelled run-in heading (matching the report)
+\titleformat{\paragraph}[runin]
+    {\normalsize\bfseries}
+    {}
+    {0pt}
+    {}
+    [.]
+\titlespacing*{\paragraph}
+    {0pt}                        % no indent
+    {1.5ex plus .5ex minus .2ex} % space above (smaller than the default)
+    {0.5em}                      % gap between heading and text
+
+
+% ================================================================
+% LISTS
+% ================================================================
+\usepackage{enumitem}
+\setlist[itemize]{topsep=2pt, itemsep=1pt, parsep=0pt}
+\setlist[enumerate]{topsep=2pt, itemsep=1pt, parsep=0pt}
+
+
+% ================================================================
+% MISCELLANEOUS UTILITIES
+% ================================================================
+\usepackage{setspace}                 % \onehalfspacing, etc.
+\usepackage{microtype}                % Better text justification
+\usepackage{parskip}                  % Block paragraphs (no indent)
+\setlength{\parskip}{6pt}
+\usepackage{pdfpages}
+
+
+% ################################################################
+%  BEGIN DOCUMENT
+% ################################################################
+\begin{document}
+
+
+% ================================================================
+% PAGE 1 — TITLE BLOCK
+% ================================================================
+
+% ── Red project title ────────────────────────────────────────────
+\begin{center}
+    {\Large\bfseries\color{soictred}
+     Clickbait Detection for YouTube Videos Using Titles and Thumbnails
+}
+\end{center}
+
+\vspace{0.4em}
+
+% ── Members  |  Course dates ─────────────────────────────────────
+\noindent
+\begin{minipage}[t]{0.55\textwidth}
+    \textbf{Group 2}\\[5pt]
+    \begin{tabular}{@{}ll}
+        Member 1: Le Khanh Bao Minh      & 202516596 \\
+        Member 2: Pham Dinh Nhat Minh   & 202516602 \\
+        Member 3: Nguyen Thanh Vinh & 202516638 \\
+        Member 4: Le Nguyen Thai Son  & 202516617 \\
+        Member 5: Tran Doan Viet & 202516635 \\
+    \end{tabular}
+\end{minipage}%
+\hfill
+\begin{minipage}[t]{0.40\textwidth}
+    \begin{flushright}
+        \textbf{Course Information}\\[5pt]
+        Class ID: 176273\\
+        Professor: Dam Quang Tuan
+    \end{flushright}
+\end{minipage}
+
+\vspace{0.6em}
+\noindent\rule{\linewidth}{0.5pt}
+\vspace{0.2em}
+
+% ── Abstract ─────────────────────────────────────────────────────
+\begin{abstract}
+Clickbait videos use misleading titles and thumbnails to attract views.
+We study clickbait detection on YTClickbait21K, which after cleaning and
+filtering contains 18{,}616 English videos from 35 channels. We compare
+logistic regression, naive Bayes, a BiLSTM and a fine-tuned RoBERTa on
+video titles, a Vision Transformer (ViT-B/16) on thumbnails, and models
+that fuse the two. Because most channels post either almost only
+clickbait or almost none, a random train/test split lets a model succeed
+by recognising the channel: predicting from the channel alone already
+reaches an F1 of 0.91. We therefore use channel-grouped 5-fold
+cross-validation, so every model is tested on channels it never saw in
+training. Under this protocol, the F1 of the text models drops from
+0.89--0.90 on a random split to 0.79--0.83. RoBERTa is the strongest
+single model (F1 $0.830 \pm 0.083$). Averaging its predictions with
+those of the ViT raises F1 to $0.840 \pm 0.087$, and an MLP over
+RoBERTa and ViT features to $0.846 \pm 0.080$. These gains are small
+compared with the variation between folds (F1 from 0.79 to 0.98 for the
+MLP), so results depend strongly on which channels are tested. We conclude that
+clickbait detectors should be evaluated on unseen channels, and that more
+channels are needed for reliable estimates.
+\end{abstract}
+
+\vspace{0.4em}
+\noindent\rule{\linewidth}{0.4pt}
+
+
+% ================================================================
+% TABLE OF CONTENTS
+% ================================================================
+\newpage
+\setcounter{tocdepth}{2}
+\tableofcontents
+\newpage
+
+\section{Introduction}
+\label{sec:intro}
+
+Clickbait is content built to attract clicks by provoking curiosity rather
+than by telling the reader what lies behind the link. On YouTube, where
+views bring advertising revenue, clickbait is a common strategy. A video is
+presented with an exaggerated or misleading title, such as ``I Built 5
+SECRET Rooms You'd Never Find!'', and a thumbnail designed to catch the eye.
+Viewers who click are often disappointed. Clickbait wastes their time,
+erodes their trust in the platform, and rewards creators who mislead over
+those who do not. Automatic detection could help platforms rank or label
+such videos and help viewers decide what to watch.
+
+Clickbait detection has mostly been studied on text, such as news headlines and tweets from news publishers. On YouTube, however, viewers decide
+whether to click based on the title and the thumbnail together, and either
+one can carry the bait. A detector for YouTube should therefore be able to use both. In YTClickbait21K
+\cite{Islam2026YTClickbait21K}, the dataset we use, three annotators
+labelled each video after looking at its title and thumbnail together.
+
+A further problem lies in how detectors are evaluated. Most channels post
+either almost only clickbait or almost none: in our data, 25 of the 35
+channels have a clickbait share below 10\% or above 90\%. With a random
+train/test split, every test channel also appears in training, so a model
+can score well by recognising the channel rather than the clickbait.
+Predicting each video's label from its channel alone already reaches an
+F1 of 0.91. Such a score says little about performance on new channels,
+which is the setting a deployed detector faces.
+
+To address these challenges, we develop an end-to-end pipeline from data
+preparation to deployment. We first curate YTClickbait21K into a corpus of
+18{,}616 English videos from 35 channels, removing titles duplicated across
+channels so that no title appears in both the training and test data. We
+then partition the corpus into five channel-disjoint folds, so that every
+model is evaluated only on channels absent from its training data. On this
+benchmark, we train three families of models: text classifiers on video
+titles, ranging from TF-IDF baselines to a BiLSTM and a fine-tuned RoBERTa;
+an image classifier on thumbnails, a fine-tuned ViT-B/16; and multimodal
+fusion models that combine the two. Finally, we deploy the best-performing
+models in a notebook that classifies any YouTube video from its URL.
+
+Our results show that random splits substantially overstate performance:
+for the text models, F1 falls from 0.89--0.90 on a random split to
+0.79--0.83 on unseen channels. Combining title and thumbnail helps, but
+only slightly. The best model, an MLP over RoBERTa and ViT features,
+reaches an F1 of $0.846 \pm 0.080$, compared with $0.830 \pm 0.083$ for
+RoBERTa alone, a gain small relative to the variation between folds.
+
+
+\newpage 
+
+\section{Dataset and Preprocessing}
+\label{sec:data}
+
+\subsection{YTClickbait21K}
+
+We use YTClickbait21K \cite{Islam2026YTClickbait21K}, a collection of
+21{,}238 YouTube videos from 40 channels. Each video comes with its title,
+thumbnail and metadata, and was labelled as clickbait or not by three
+annotators who saw the title and the thumbnail together. We take the
+majority vote as the final label: a video is clickbait if at least two of
+the three annotators said so. All three annotators agreed on 74.0\% of
+the videos. In the raw data, 45.5\% of the videos are clickbait.
+
+\subsection{Preprocessing}
+
+We apply three cleaning steps. Table~\ref{tab:cleaning} shows how many
+videos each step removes.
+
+\paragraph{Character normalisation}
+
+YouTube titles mix different Unicode versions of the same character, such
+as curly and straight apostrophes, different dashes, ``\ldots'' and
+``...'', and stylised ``bold'' letters. To a tokenizer, these are
+different symbols. We therefore map them to a single plain form, which changes 2{,}034
+titles. We deliberately do \emph{not} lowercase the titles or remove
+punctuation, digits or emojis, because capital letters, exclamation marks
+and numbers are strong clickbait signals.
+
+\paragraph{English-only filter}
+
+Our text models are trained for English, so we keep only English titles.
+A title is kept if at least 90\% of its letters are Latin and its main
+part is not dominated by common non-English function words. This removes
+1{,}851 videos: five Bangla channels entirely, nearly all of a Russian
+channel, and non-English talks from a multilingual channel.
+
+\paragraph{Duplicate removal}
+
+Clickbait channels often copy each other's titles. If one copy is in the
+training set and another in the test set, the test only measures
+memorisation. We group titles that are identical once case, digits and
+punctuation are ignored. When a group spans several channels, we keep only
+the copies from the channel with the most of them, which removes 130
+videos. We also drop 641 exact repeats within a channel, which are common
+in compilation channels.
+
+\begin{table}[h]
+\centering
+\begin{tabular}{lrr}
+\toprule
+Step & Videos & Channels \\
+\midrule
+Raw data                       & 21{,}238 & 40 \\
+After English-only filter      & 19{,}387 & 35 \\
+After cross-channel duplicates & 19{,}257 & 35 \\
+After within-channel repeats   & 18{,}616 & 35 \\
+\bottomrule
+\end{tabular}
+\caption{Number of videos and channels after each preprocessing step.}
+\label{tab:cleaning}
+\end{table}
+
+\subsection{Final dataset}
+
+The final dataset contains 18{,}616 videos from 35 channels, of which
+40.6\% are clickbait. Titles are short, with a median of 9 words (range
+1--23). Most thumbnails are $1280 \times 720$ pixels. The channels vary
+widely in size, from a single video to 1{,}198. Most channels are also
+strongly one-sided: 25 of the 35 channels have a clickbait share below
+10\% or above 90\%. For example, 0.1\% of BBC News videos are clickbait,
+compared with 98.5\% of LankyBox videos. This one-sidedness is why we
+split the data by channel.
+
+\subsection{Data splits}
+
+We assign every channel to exactly one of five folds, using stratified
+group $k$-fold splitting so that the folds have similar sizes and
+clickbait shares. Out of 200 random shuffles, we keep the most balanced
+one, judged only by fold sizes and label shares, never by model scores.
+Table~\ref{tab:folds} shows the resulting folds. For comparison, we also
+create a standard random split, stratified by label, into 13{,}402
+training, 1{,}490 validation and 3{,}724 test videos. How the folds are
+used for training and testing is described in
+Section~\ref{sec:protocol}.
+
+\begin{table}[h]
+\centering
+\begin{tabular}{crrr}
+\toprule
+Fold & Videos & Channels & Clickbait \\
+\midrule
+0 & 3{,}917 & 6 & 40.1\% \\
+1 & 3{,}444 & 8 & 39.6\% \\
+2 & 3{,}501 & 7 & 41.3\% \\
+3 & 3{,}560 & 6 & 40.6\% \\
+4 & 4{,}194 & 8 & 41.5\% \\
+\midrule
+Total & 18{,}616 & 35 & 40.6\% \\
+\bottomrule
+\end{tabular}
+\caption{The five channel-grouped folds. Every channel lies entirely in
+one fold.}
+\label{tab:folds}
+\end{table}
+
+\section{Evaluation Protocol}
+\label{sec:protocol}
+
+As shown in Section~\ref{sec:data}, most channels in YTClickbait21K are
+strongly one-sided, so a model evaluated on a random split can score well
+by recognising the channel rather than the clickbait. Our main protocol is
+therefore channel-grouped cross-validation, which measures how well a model
+performs on channels it has never seen. We report results on a random
+split only for comparison.
+
+The cross-validation uses the five channel folds from
+Table~\ref{tab:folds} in five rounds. In round $k$, fold $k$ serves as the
+test set, fold $(k+1) \bmod 5$ as the validation set, and the remaining
+three folds as the training set (Table~\ref{tab:rounds}). Each round thus
+trains on roughly 60\% of the videos and tests on roughly 20\%. Since every
+channel lies entirely within one fold, the validation and test channels are
+never seen during training. Over the five rounds, every video is used for
+testing exactly once.
+
+\begin{table}[h]
+\centering
+\begin{tabular}{cccc}
+\toprule
+Round & Train & Validation & Test \\
+\midrule
+0 & 2, 3, 4 & 1 & 0 \\
+1 & 3, 4, 0 & 2 & 1 \\
+2 & 4, 0, 1 & 3 & 2 \\
+3 & 0, 1, 2 & 4 & 3 \\
+4 & 1, 2, 3 & 0 & 4 \\
+\bottomrule
+\end{tabular}
+\caption{Folds used for training, validation and testing in each round.}
+\label{tab:rounds}
+\end{table}
+
+All choices made during training rely on the validation set alone. These
+include selecting hyperparameters from a grid, such as the regularisation
+strength of logistic regression and the smoothing of naive Bayes, and
+early stopping for the neural models. Each model is trained from scratch in every round, and
+its hyperparameters are chosen again on that round's validation fold. The
+test fold is used only once per round, to compute the final scores.
+
+For comparison, we also evaluate the text models on a standard random split
+of 13{,}402 training, 1{,}490 validation and 3{,}724 test videos, stratified
+by label. In this setting, the same channels appear in all three sets, so
+the gap between the two protocols indicates how much a model relies on
+recognising channels. Because the random split is a single split, its
+scores are reported without a standard deviation.
+
+Every model outputs a probability that a video is clickbait, and we
+classify a video as clickbait when this probability is at least 0.5. The
+threshold is fixed for all models rather than tuned. Our primary metric is
+the F1 score of the clickbait class. We also report its precision and
+recall, the overall accuracy, and the ROC-AUC, which measures how well the
+predicted probabilities rank clickbait above non-clickbait videos,
+independently of the threshold. Under the channel-grouped protocol, we
+report the mean and standard deviation of each metric over the five
+rounds.
+
+Finally, because the folds contain different channels, some folds are
+considerably harder than others, and scores vary substantially between
+rounds. All models are tested on the same five folds, so we compare them
+fold by fold in addition to comparing their averages. We consider a
+difference in mean F1 meaningful only when it is consistent across folds
+and not small relative to the standard deviation.
+
+\section{Methods}
+\label{sec:methods}
+
+We compare three groups of models: text models that classify a video from
+its title, an image model that classifies it from its thumbnail, and fusion
+models that combine the two. Every model outputs a probability that the
+video is clickbait. We also trained further classical text models and
+late-fusion ensembles, which did not change our conclusions; they are
+described in Appendix~\ref{app:additional}.
+
+\subsection{Text models}
+
+Our classical baselines are logistic regression and multinomial naive
+Bayes. Both operate on TF-IDF features of word unigrams and bigrams of the
+title. Before computing these features, we split each title into lowercase
+words and punctuation marks. Since lowercasing hides a strong clickbait
+signal, we insert a special \texttt{<caps>} token before every word written
+entirely in capital letters. The TF-IDF vocabulary and weights are fitted on
+the training titles only.
+
+As a neural baseline, we use a bidirectional LSTM. Its word embeddings are
+initialised with 300-dimensional GloVe vectors and fine-tuned during
+training. The LSTM has 128 hidden units per direction. Its outputs are
+combined by max pooling and mean pooling over the title, and a linear layer
+maps the result to a probability.
+
+Our strongest text model is RoBERTa-base \cite{liu2019roberta}, a
+12-layer pretrained transformer. We chose RoBERTa over BERT for three
+reasons: it is case-sensitive, so capitalisation is preserved; its
+byte-level tokenizer keeps emojis; and it was pretrained on web text that
+is closer to YouTube titles. It receives the normalised title without any
+further preprocessing. A new classification layer is placed on the
+representation of the first token, and all weights are fine-tuned.
+
+\subsection{Image model}
+
+For thumbnails, we fine-tune a ViT-B/16 \cite{dosovitskiy2021vit} with
+weights pretrained on Instagram images and ImageNet at a resolution of
+$384 \times 384$. Thumbnails are wider than they are tall, so instead of
+cropping them, we scale each one to fit and pad the remaining area. The
+whole thumbnail thus stays visible. To limit overfitting on our relatively
+small dataset, we freeze the first 11 of the 12 transformer blocks and
+fine-tune only the last block, the final normalisation layer and a new
+linear classification layer on the CLS token. In the first epoch, only the
+new layer is trained.
+
+\subsection{Fusion models}
+
+We combine the title and thumbnail models in two ways: by combining their
+predictions (late fusion) and by combining their internal representations
+(feature fusion).
+
+\paragraph{Late fusion}
+Our late-fusion model averages the predicted probabilities of RoBERTa and
+the ViT. It has no trainable parameters, so it is a simple reference point
+for the feature fusion models below.
+
+\paragraph{Feature fusion}
+The feature fusion models use the RoBERTa and ViT models fine-tuned in the
+same round as encoders. Both encoders are frozen, and only a new fusion
+head is trained, on the training folds. We consider three heads of
+increasing complexity. The \emph{MLP fusion} head takes the 768-dimensional
+representation of RoBERTa's first token and the 768-dimensional ViT CLS
+token. It normalises each with its own layer normalisation, concatenates
+them, and passes the result through a two-layer MLP with a hidden layer of
+256 units (about 0.4M trainable parameters). The \emph{cross-attention
+fusion} head instead uses every token: up to 64 text tokens and the 577
+image tokens (576 patches and the CLS token). It applies four bidirectional
+cross-attention blocks, in which the text tokens attend to the image tokens
+and the image tokens attend to the text tokens at the same time, each
+followed by a feed-forward layer. The resulting first text token and image
+CLS token are then passed to the same MLP as above. This head has about 57M
+trainable parameters. Finally, the \emph{TF-IDF + ViT} model replaces
+RoBERTa with a traditional text representation. It concatenates a TF-IDF
+vector of the title (up to 10{,}000 word unigrams and bigrams) with the ViT
+CLS token and classifies the result with an MLP of 512 and 128 hidden units
+(about 5.6M trainable parameters). This model shows whether the image helps
+a simple text representation as much as a strong one.
+
+\newpage
+\bibliographystyle{ieeetr}
+\bibliography{refs}
+
+\appendix
+
+\section{Additional Models}
+\label{app:additional}
+
+This appendix describes the models we trained in addition to those in
+Section~\ref{sec:methods}. They follow the same evaluation protocol
+(Section~\ref{sec:protocol}).
+
+\subsection{Additional classical text models}
+
+Besides logistic regression and naive Bayes, we trained a decision tree, a
+random forest, a linear SVM, an SVM with an RBF kernel, and XGBoost. They
+use the same tokenisation and \texttt{<caps>} token as the main classical
+models. The decision tree and the random forest use TF-IDF of word unigrams
+and bigrams. The linear SVM additionally uses TF-IDF of character
+2--5-grams, which helps with spelling variants and unseen words. The RBF SVM
+and XGBoost work better with a few hundred dense features than with a large
+sparse vocabulary. For these two models, we compress the TF-IDF features
+with truncated SVD and add 28 hand-crafted features that capture writing
+style and typography, such as title length, the share of capital letters,
+and the number of exclamation and question marks
+(Table~\ref{tab:features}). All feature extractors are fitted on the
+training titles only. Since SVMs output scores rather than probabilities,
+we convert their scores to probabilities with Platt scaling fitted on the
+validation fold.
+
+\begin{table}[h]
+\centering
+\begin{tabular}{ll}
+\toprule
+Model & Features \\
+\midrule
+LR, NB, DT, RF & word 1--2-gram TF-IDF \\
+Linear SVM     & word 1--2-gram + character 2--5-gram TF-IDF \\
+RBF SVM        & character TF-IDF (SVD) + style and typography features \\
+XGBoost        & word and character TF-IDF (SVD) + style and typography features \\
+\bottomrule
+\end{tabular}
+\caption{Input features of the classical text models.}
+\label{tab:features}
+\end{table}
+
+\subsection{Additional late-fusion ensembles}
+
+Besides averaging, we combined members by stacking, which trains a logistic
+regression on the members' predictions, using their log-odds as input. To
+avoid fitting the stacker on predictions the members made for their own
+training data, we fit it on the validation fold. We applied both averaging
+and stacking to several combinations of members: RoBERTa, the LSTM or
+logistic regression, each paired with ViT, as well as all nine text models
+with and without ViT.
+
+\end{document}

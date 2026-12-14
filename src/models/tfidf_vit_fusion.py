@@ -1,4 +1,10 @@
-"""Train-only word TF-IDF + frozen ViT CLS -> concat -> 512 -> 128 -> 2.
+"""Train-only word TF-IDF + frozen ViT CLS -> concat -> MLP.
+
+Two heads (--head):
+    mlp   (default) the same head as mlp_fusion: LayerNorm on the ViT CLS, concat, V + 768 -> 256 -> 1,
+          sigmoid. A controlled ablation of mlp_fusion: only the text input differs (TF-IDF vs RoBERTa).
+    deep  the original head: concat, V + 768 -> 512 -> 128 -> 2, softmax. Checkpoints saved before the
+          option existed (e.g. tfidf_vit_fusion_saved) load with this head.
 
 TF-IDF is a traditional text representation; the classifier here is an MLP,
 not Naive Bayes or SVM. No RoBERTa model/tokenizer is loaded by this variant.
@@ -123,19 +129,49 @@ class TfidfViTFusionHead(nn.Module):
         return self.mlp(torch.cat((text[:, 0], image[:, 0]), dim=-1))
 
 
+class TfidfViTMLPHead(nn.Module):
+    """The head of mlp_fusion with TF-IDF in place of RoBERTa, so the two differ only in the text input.
+
+    TF-IDF -> (no LayerNorm: it is already L2-normalised and almost all zeros; LayerNorm would turn
+    the zeros non-zero and divide by a tiny standard deviation)
+    ViT CLS -> LayerNorm
+    concat -> Linear(V + 768 -> 256) -> GELU -> Dropout -> Linear(256 -> 1) -> sigmoid (in the model)
+    """
+
+    def __init__(self, text_dim=10000, image_dim=768, hidden_dim=256, dropout=0.3):
+        super().__init__()
+        self.image_norm = nn.LayerNorm(image_dim)
+        self.classifier = nn.Sequential(
+            nn.Linear(text_dim + image_dim, hidden_dim), nn.GELU(), nn.Dropout(dropout),
+            nn.Linear(hidden_dim, 1),
+        )
+
+    def forward(self, text, image, mask=None):
+        features = torch.cat((text[:, 0], self.image_norm(image[:, 0])), dim=-1)
+        return self.classifier(features).squeeze(-1)
+
+
+HEADS = ("mlp", "deep")   # mlp: same head as mlp_fusion (default); deep: the original 512 -> 128 -> 2 head
+DEFAULT_HIDDEN = {"mlp": 256, "deep": 512}
+
+
 class TfidfViTFusionModel(FrozenFusionModel):
     name = "tfidf_vit_fusion"
     results_file = "tfidf_vit_fusion"
     feature_mode = "pooled"
     encoder_type = TfidfViTEncoders
 
-    def __init__(self, max_features=10000, min_df=2, ngram_max=2, second_hidden_dim=128, **kwargs):
-        kwargs.setdefault("hidden_dim", 512)
+    def __init__(self, max_features=10000, min_df=2, ngram_max=2, second_hidden_dim=128, head="mlp", **kwargs):
+        if head not in HEADS:
+            raise ValueError(f"head must be one of {HEADS}")
+        if kwargs.get("hidden_dim") is None:
+            kwargs["hidden_dim"] = DEFAULT_HIDDEN[head]
         super().__init__(**kwargs)
         if min(max_features, min_df, ngram_max, second_hidden_dim) < 1:
             raise ValueError("TF-IDF dimensions, min_df, ngram_max and second_hidden_dim must be positive")
         self.max_features, self.min_df = max_features, min_df
         self.ngram_max, self.second_hidden_dim = ngram_max, second_hidden_dim
+        self.head_type = head
 
     def _create_encoders(self, train_rows=None):
         if train_rows is None:
@@ -152,23 +188,38 @@ class TfidfViTFusionModel(FrozenFusionModel):
         return self
 
     def make_head(self, dim):
+        if self.head_type == "mlp":
+            return TfidfViTMLPHead(self.encoders.text_dim, dim, self.hidden_dim, self.dropout)
         return TfidfViTFusionHead(self.encoders.text_dim, dim, self.hidden_dim,
                                   self.second_hidden_dim, self.dropout)
 
+    # The mlp head has one logit (sigmoid + BCE, the base class); the deep head has two (softmax + cross-entropy).
     def _loss(self, logits, targets):
+        if self.head_type == "mlp":
+            return super()._loss(logits, targets)
         return nn.functional.cross_entropy(logits.float(), targets.long(), reduction="sum")
 
     def _probabilities(self, logits):
+        if self.head_type == "mlp":
+            return super()._probabilities(logits)
         return logits.float().softmax(dim=-1)[:, 1]
 
     def config(self):
         return {**super().config(), "max_features": self.max_features, "min_df": self.min_df,
-                "ngram_max": self.ngram_max, "second_hidden_dim": self.second_hidden_dim}
+                "ngram_max": self.ngram_max, "second_hidden_dim": self.second_hidden_dim, "head": self.head_type}
+
+    @classmethod
+    def _upgrade_config(cls, config):
+        # Checkpoints saved before the head option existed all used the deep head.
+        config.setdefault("head", "deep")
+        return config
 
     @staticmethod
     def add_args(parser):
         FrozenFusionModel.add_args(parser, include_text_encoder=False)
-        parser.set_defaults(hidden_dim=512)
+        parser.set_defaults(hidden_dim=None)   # 256 for --head mlp, 512 for --head deep
+        parser.add_argument("--head", choices=HEADS, default="mlp",
+                            help="mlp: the same head as mlp_fusion (default); deep: the original 512 -> 128 -> 2 head")
         parser.add_argument("--max-features", type=int, default=10000, help="maximum train-only TF-IDF vocabulary size")
         parser.add_argument("--min-df", type=int, default=2, help="minimum training document count per term")
         parser.add_argument("--ngram-max", type=int, default=2)
